@@ -1,7 +1,8 @@
-# 本分支只发 Linux deb：推 v<版本> 或 linux-v<版本> 标签触发，走 linux-packages job 打 deb，
-# prepare 核对版本建草稿 Release，publish 转正、生成并签名 releases.json、触发官网构建。
-# macOS / Windows / Android / Linux tar.gz / AppImage 的 job 已注释（保留原样备查，需要时在文件里取消注释即可）。
-# 若要的是能在 Ubuntu 20.04（glibc 2.31）上用的 Fcitx4 原生 deb，请走 fcitx4-release.yml（推 fcitx4-v<版本>）。
+# 本工作流已停用：本分支只发 Fcitx4 deb，走 fcitx4-release.yml（推 fcitx4-v<版本> 标签）。
+# 原四平台发版流程保留在本文件备查（平台 job 已注释，活跃 job 加了 if: false），触发改成手动 workflow_dispatch，
+# 因此推 v* 标签不再触发它、不会产生失败的红叉。要恢复的话：把 on 改回 push.tags、去掉各 job 的 if: false、
+# 并取消被注释平台 job 的注释。
+# 若要的是能在 Ubuntu 20.04（glibc 2.31）上用的 Fcitx4 原生 deb，请走 fcitx4-release.yml。
 # 版本号读 apps/linux/server/Cargo.toml，必须与标签一致且不带 -dev。流程见 docs/notes/release.md。
 #
 # 版本索引的签名（必须，没配门禁直接失败）：
@@ -17,14 +18,14 @@
 name: release
 
 on:
-  push:
-    tags: ['v*', 'linux-v*']
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   prepare:
+    if: false
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -281,7 +282,7 @@ jobs:
   # # 只挂在 Release 上、不进 releases.json：每种格式两个包（qingjian 与 qingjian-fcitx5），检查更新与官网下载页仍按 tar.gz 认 Linux。
   linux-packages:
     needs: prepare
-    if: needs.prepare.outputs.linux == 'true'
+    if: false
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -427,8 +428,7 @@ jobs:
 #
   publish:
     needs: [prepare, linux-packages]
-    # linux-packages 失败就停在草稿，不会发出缺 deb 的版本
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && !contains(needs.*.result, 'failure') }}
+    if: false
     runs-on: ubuntu-26.04
     permissions:
       contents: write
