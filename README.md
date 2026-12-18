@@ -49,6 +49,23 @@ https://github.com/user-attachments/assets/d145fde9-a641-4543-8b15-dd7a2685de3d
 
 青简目前没有上架任何包管理器。
 
+## 随包本地模型（Linux / Fcitx4）
+
+Linux 的 `qingjian` deb 已内置本地整句模型，全程离线运行，无需额外下载：
+
+- **含章·章句**（`zhangju-full.qjm`）：随包默认启用的三元语言模型，负责整句排序与联想，不需要设置。
+- **含章·通变**（`hanzhang-tongbian-small.qjm`）：随包的 P2C 拼音直出整句模型。在「青简设置 → 候选」打开「本地整句模型」即可使用，或在 `~/.config/qingjian/config.toml` 中加入：
+
+  ```toml
+  [model]
+  enabled = true
+  name = "tongbian"
+  ```
+
+  保存后会自动热加载；若尚未生效，可执行 `systemctl --user restart qingjian-server`。启动日志在 `~/.local/state/qingjian/logs/`。知意模型暂未接入 Linux 设置页与 Linux Server。
+
+打包时先运行 `tools/release/data-fetch.sh --platform linux` 拉取并按 `tools/release/models.lock` 校验模型，再运行 `apps/linux/packaging/build-local.sh`；脚本会把上述两个模型打进 deb 的 `/usr/share/qingjian/resources/data/`（不要设置 `QINGJIAN_SAMPLE=1`，否则只带样例数据）。
+
 ## 数据与隐私
 
 - **无需账号，无统计上报，没有自己的服务器。**
