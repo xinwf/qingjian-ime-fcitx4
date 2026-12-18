@@ -8,7 +8,7 @@ X11 选区备用读取还需要 `libx11-dev` 和 `libxres-dev`。
 
 Ubuntu 22.04 使用 `fcitx-libs-dev`（Fcitx4 4.2.9.8）、`nlohmann-json3-dev`、OpenSSL 开发包及 Rust 1.96；无需 Fcitx5 或 Qt6。`apps/linux/scripts/install.sh --fcitx4` 编译 Server 和插件，装到用户目录。插件库放在 `<prefix>/lib/fcitx/`，配置放在 `$XDG_CONFIG_HOME/fcitx/addon/`，配置中使用插件绝对路径。输入法图标同时放在 `$XDG_CONFIG_HOME/fcitx/imicon/qingjian.png` 和 `$XDG_DATA_HOME/icons/hicolor/48x48/apps/fcitx-qingjian.png`，分别供经典面板和托盘组件查找；只安装 `qingjian.png` 应用图标时，托盘组件会回退到 Fcitx 图标。默认 Fcitx5 安装流程不变；卸载继续按安装清单清理。
 
-系统级安装走本机原生 deb：`apps/linux/packaging/build-local.sh` 在 glibc 低于容器包要求的老发行版（如 Ubuntu 20.04）上编出 `qingjian_*.deb` 与 `qingjian-fcitx4_*.deb`，用 `sudo apt install ./target/linux-pkg/out/qingjian_*.deb ./target/linux-pkg/out/qingjian-fcitx4_*.deb` 装上，见 [linux-packaging.md](linux-packaging.md)。deb 把插件放 `/usr/lib/<多架构>/fcitx/`、addon 描述放 `/usr/share/fcitx/addon/`，此时 `Library=fcitx-qingjian.so` 用裸库名（用户级安装才改成绝对路径）；装完 `fcitx -r`，`fcitx-remote -m qingjian` 应返回 `fcitx-qingjian`。设置程序是 `/usr/bin/qingjian-settings`（应用菜单「青简设置」），改的是 `~/.config/qingjian/config.toml`，保存后热加载；Fcitx4 插件自身没有内嵌设置面板，托盘里的「设置」是框架或搜狗的，不随当前输入法切换。
+系统级安装走本机原生 deb：`apps/linux/packaging/build-local.sh` 在 glibc 低于容器包要求的老发行版（如 Ubuntu 20.04）上编出 `qingjian_*.deb` 与 `qingjian-fcitx4-addon_*.deb`，用 `sudo apt install ./target/linux-pkg/out/qingjian_*.deb ./target/linux-pkg/out/qingjian-fcitx4-addon_*.deb` 装上，见 [linux-packaging.md](linux-packaging.md)。deb 把插件放 `/usr/lib/<多架构>/fcitx/`、addon 描述放 `/usr/share/fcitx/addon/`，此时 `Library=fcitx-qingjian.so` 用裸库名（用户级安装才改成绝对路径）；装完 `fcitx -r`，`fcitx-remote -m qingjian` 应返回 `fcitx-qingjian`。设置程序是 `/usr/bin/qingjian-settings`（应用菜单「青简设置」），改的是 `~/.config/qingjian/config.toml`，保存后热加载；Fcitx4 插件自身没有内嵌设置面板，托盘里的「设置」是框架或搜狗的，不随当前输入法切换。
 
 `python3 apps/linux/scripts/files.py` 的哈希读取按块处理，兼容 Ubuntu 22.04 自带的 Python 3.10。安装后需在 Fcitx4 配置中启用「青简」，并手动启动 Server。
 
@@ -28,7 +28,7 @@ Ubuntu 22.04 使用 `fcitx-libs-dev`（Fcitx4 4.2.9.8）、`nlohmann-json3-dev`�
 
 Fcitx4 的候选窗由 classic-ui 绘制，皮肤从 `/usr/share/fcitx/skin/<id>/fcitx_skin.conf` 读。
 青简自己的 `theme.json` 是 Rust 渲染器的格式，进不了这个框架，但配色、字号、边距能映射过去：
-`apps/linux/fcitx4/skin/generate.py` 生成五套皮肤，`qingjian-fcitx4` 把它们装到
+`apps/linux/fcitx4/skin/generate.py` 生成五套皮肤，`qingjian-fcitx4-addon` 把它们装到
 `/usr/share/fcitx/skin/`：
 
 | 目录 | 显示名 | 底色 |

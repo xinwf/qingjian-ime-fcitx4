@@ -55,7 +55,7 @@ jobs:
           fi
           {
             printf '> 青简 Fcitx4 版，两个 deb 都在 Ubuntu 20.04（glibc 2.31）上构建。\n'
-            printf '> 安装：先装 `qingjian_*.deb`（引擎、设置程序），再装 `qingjian-fcitx4_*.deb`（Fcitx4 插件、托盘与皮肤）；装完执行 `fcitx -r`，并在用户会话跑一次 `qingjian-tray --setup`。\n\n'
+            printf '> 安装：先装 `qingjian_*.deb`（引擎、设置程序），再装 `qingjian-fcitx4-addon_*.deb`（Fcitx4 插件、托盘与皮肤）；装完执行 `fcitx -r`，并在用户会话跑一次 `qingjian-tray --setup`。\n\n'
             cat "$NOTES"
           } > "$RUNNER_TEMP/body.md"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"

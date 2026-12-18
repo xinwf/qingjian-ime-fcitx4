@@ -75,9 +75,9 @@
 - 对已经登录的用户执行 `daemon-reload` 和 `restart`，避免必须重新登录。
 - 检查并提示用户目录中可能覆盖系统包的同名青简 Server 服务。
 - `prerm` 停止服务并取消全局启用。
-- `Recommends: ibus | qingjian-fcitx4`。
+- `Recommends: ibus | qingjian-fcitx4-addon`。
 
-#### `qingjian-fcitx4`
+#### `qingjian-fcitx4-addon`
 
 安装以下内容：
 
@@ -85,7 +85,7 @@
 - `/usr/share/fcitx/addon/fcitx-qingjian.conf`
 - `/usr/share/fcitx/imicon/qingjian.png`
 - `/usr/share/icons/hicolor/48x48/apps/fcitx-qingjian.png`
-- `/usr/share/doc/qingjian-fcitx4/copyright`
+- `/usr/share/doc/qingjian-fcitx4-addon/copyright`
 
 Addon 配置使用现有的裸库名：
 
@@ -117,7 +117,7 @@ dpkg-deb --root-owner-group -Zxz --build
 
 ```bash
 sudo apt install ./target/linux-pkg/out/qingjian_*.deb \
-  ./target/linux-pkg/out/qingjian-fcitx4_*.deb
+  ./target/linux-pkg/out/qingjian-fcitx4-addon_*.deb
 ```
 
 验证 Server：

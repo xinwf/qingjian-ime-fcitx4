@@ -2,7 +2,7 @@
 # 本机原生打 deb：Server、IBus 前端与 Fcitx4 插件都在当前 Debian/Ubuntu 上编，不用容器。
 # 给老发行版（本机 glibc 比 build.sh 的容器低）用；只出 deb，不做 rpm / AppImage / 其它平台。
 #
-#   apps/linux/packaging/build-local.sh              两个包：qingjian 与 qingjian-fcitx4
+#   apps/linux/packaging/build-local.sh              两个包：qingjian 与 qingjian-fcitx4-addon
 #   QINGJIAN_SAMPLE=1 apps/linux/packaging/build-local.sh   没有产品数据时只带样例词库
 #
 # 前置：Rust（rust-toolchain.toml）、cmake、c++、pkg-config、python3、dpkg-dev，
@@ -78,7 +78,7 @@ python3 "$root/apps/linux/scripts/files.py" resources "$resources" --root "$root
 
 rm -rf "$stage"
 core="$stage/qingjian"
-fcitx="$stage/qingjian-fcitx4"
+fcitx="$stage/qingjian-fcitx4-addon"
 
 # 与 build.sh 的 stage_core 同一套系统布局；Server 按可执行文件的上一层找 share/qingjian/resources
 install -Dm755 "$bin/qingjian-linux-server" "$core/usr/bin/qingjian-linux-server"
@@ -116,7 +116,7 @@ for skin in "$root"/apps/linux/fcitx4/skin/qingjian*/; do
   mkdir -p "$fcitx/usr/share/fcitx/skin/$name"
   cp -a "$skin/." "$fcitx/usr/share/fcitx/skin/$name/"
 done
-install -Dm644 "$root/LICENSE" "$fcitx/usr/share/doc/qingjian-fcitx4/copyright"
+install -Dm644 "$root/LICENSE" "$fcitx/usr/share/doc/qingjian-fcitx4-addon/copyright"
 # 托盘守护进程由桌面会话的 autostart 拉起；Exec 换到系统绝对路径
 install -Dm755 "$root/apps/linux/fcitx4/tray/qingjian_tray.py" "$fcitx/usr/bin/qingjian-tray"
 mkdir -p "$fcitx/etc/xdg/autostart"
@@ -162,10 +162,10 @@ CONTROL
 normalize "$core"
 control "$core" qingjian \
   "$(shlibs "$core/usr/bin/qingjian-linux-server" "$core/usr/bin/qingjian-linux-ibus" "$core/usr/bin/qingjian-settings")" \
-  $'Recommends: ibus | qingjian-fcitx4\n' \
+  $'Recommends: ibus | qingjian-fcitx4-addon\n' \
   '青简输入法：Server、IBus 前端、设置程序与词库' \
   ' 跨平台拼音输入法。本包是引擎（Server，systemd 用户服务）、IBus 前端、设置程序与随包词库；
- 用 Fcitx4 的再装 qingjian-fcitx4。设置从应用菜单「青简设置」打开，改的是用户目录的 config.toml。
+ 用 Fcitx4 的再装 qingjian-fcitx4-addon。设置从应用菜单「青简设置」打开，改的是用户目录的 config.toml。
  Server 装完就起；IBus 要重新登录一次（或 ibus restart）才看得到青简。'
 # 装包脚本沿用 deb/assemble.sh 的逻辑：--global 只对之后起来的用户 systemd 实例生效，
 # 注销再登录得快时实例不重起，所以已经登录的用户直接在正在跑的实例里重载并重启。
@@ -221,7 +221,7 @@ SCRIPT
 chmod 755 "$core/DEBIAN/postinst" "$core/DEBIAN/prerm"
 
 normalize "$fcitx"
-control "$fcitx" qingjian-fcitx4 \
+control "$fcitx" qingjian-fcitx4-addon \
   "qingjian (= $deb_version), fcitx, python3, python3-gi, python3-dbus, gir1.2-appindicator3-0.1, $(shlibs "$fcitx/usr/lib/$multiarch/fcitx/fcitx-qingjian.so")" '' \
   '青简输入法的 Fcitx4 插件、托盘与皮肤' \
   ' 让 Fcitx4 能用青简；引擎在 qingjian 包里。装完重启 Fcitx4（fcitx -r），在配置工具里添加「青简」。
@@ -236,7 +236,7 @@ SCRIPT
 chmod 755 "$fcitx/DEBIAN/postinst"
 
 mkdir -p "$out"
-rm -f "$out"/qingjian_*.deb "$out"/qingjian-fcitx4_*.deb
+rm -f "$out"/qingjian_*.deb "$out"/qingjian-fcitx4-addon_*.deb
 for dir in "$core" "$fcitx"; do
   dpkg-deb --root-owner-group -Zxz --build "$dir" \
     "$out/$(basename "$dir")_${deb_version}_${arch}.deb" >/dev/null

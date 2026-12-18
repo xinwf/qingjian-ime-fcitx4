@@ -31,7 +31,7 @@ QINGJIAN_SAMPLE=1 apps/linux/packaging/build.sh   # 没有产品数据时只带�
 tools/release/data-fetch.sh                       # 产品数据；没有就设 QINGJIAN_SAMPLE=1
 apps/linux/packaging/build-local.sh
 sudo apt install ./target/linux-pkg/out/qingjian_*.deb \
-  ./target/linux-pkg/out/qingjian-fcitx4_*.deb
+  ./target/linux-pkg/out/qingjian-fcitx4-addon_*.deb
 ```
 
 前置 Rust（按 `rust-toolchain.toml`）、cmake、g++、pkg-config、dpkg-dev、python3、
@@ -43,11 +43,11 @@ sudo apt install ./target/linux-pkg/out/qingjian_*.deb \
 `qingjian-settings` 与「青简设置」桌面项：容器包目前不带设置程序，Fcitx4 插件本身也没有内嵌设置面板，
 搜狗等输入法在托盘菜单里挂的是它们自己的设置，不随当前输入法切换。桌面项把 `Exec` 指到
 `/usr/bin/qingjian-settings`，从应用菜单打开就能改 `~/.config/qingjian/config.toml`（保存后热加载）。
-`postinst` / `prerm` 沿用 `deb/assemble.sh` 的逻辑，`Recommends` 换成 `ibus | qingjian-fcitx4`。
+`postinst` / `prerm` 沿用 `deb/assemble.sh` 的逻辑，`Recommends` 换成 `ibus | qingjian-fcitx4-addon`。
 老 systemd（Ubuntu 20.04 的 245）上 root 用 `systemctl --user -M 用户@` 会报
 "Cannot access user instance remotely"，服务起不来；本机版先以 `runuser` 直连该用户的
 `DBUS_SESSION_BUS_ADDRESS` 做 daemon-reload / restart（prerm 同理 stop），`-M` 留作兜底。
-`qingjian-fcitx4` 装 Fcitx4 插件到 `/usr/lib/<多架构>/fcitx/`，addon 描述用裸库名
+`qingjian-fcitx4-addon` 装 Fcitx4 插件到 `/usr/lib/<多架构>/fcitx/`，addon 描述用裸库名
 `Library=fcitx-qingjian.so`，另有 `imicon` 与 48x48 托盘图标；还装 `/usr/bin/qingjian-tray` 与
 `/etc/xdg/autostart/qingjian-tray.desktop`，`Depends` 带 `python3-gi` / `python3-dbus` /
 `gir1.2-appindicator3-0.1`。五套 classic-ui 皮肤（简白、深黑、青简绿、青简橙、青简蓝）装到
