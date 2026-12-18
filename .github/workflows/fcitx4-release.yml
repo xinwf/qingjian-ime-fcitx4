@@ -1,0 +1,144 @@
+# 推 fcitx4-v<版本> 标签自动发版：prepare 校验版本、取 CHANGELOG.md 的中文章节建草稿 Release，
+# build 在 ubuntu:20.04 容器里跑 build-local.sh（产物兼容本机 glibc 2.31），把两个 deb 与 SHA256SUMS
+# 传到草稿，最后转正。构建失败时 Release 停在草稿，不会发出空壳。
+# 与现有 release.yml（v* 四平台发版，要签名密钥）完全独立，不冲突。
+# 发版前：把 CHANGELOG.md 顶部的「## <版本> · 未发布 · stable」改成正式日期并填好条目，
+# 把 apps/linux/server/Cargo.toml 的 -dev 去掉，然后：
+#   git tag fcitx4-v0.3.4 && git push origin fcitx4-v0.3.4
+name: Fcitx4 发版
+
+on:
+  push:
+    tags: ['fcitx4-v*']
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.notes.outputs.version }}
+      tag: ${{ steps.notes.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 校验版本并提取中文更新说明
+        id: notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#fcitx4-v}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "标签 $TAG 的版本号不合规范，应为 fcitx4-v主.次.补丁，例如 fcitx4-v0.3.4" >&2
+            exit 1
+          fi
+          if [[ "$VERSION" == *-dev ]]; then
+            echo "$VERSION 还是开发版号，发版前先去掉 -dev" >&2
+            exit 1
+          fi
+          CARGO_VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' apps/linux/server/Cargo.toml | head -1)"
+          if [[ "$CARGO_VERSION" != "$VERSION" ]]; then
+            echo "apps/linux/server/Cargo.toml 是 $CARGO_VERSION，标签是 $VERSION，先同步版本号" >&2
+            exit 1
+          fi
+          NOTES="$RUNNER_TEMP/notes.md"
+          if ! python3 tools/release/releases_json.py --changelog CHANGELOG.md --notes-for "$VERSION" > "$NOTES"; then
+            echo "CHANGELOG.md 里没有 $VERSION 的正式小节，先补更新内容并把「未发布」改成日期" >&2
+            exit 1
+          fi
+          if [[ ! -s "$NOTES" ]]; then
+            echo "$VERSION 的更新内容是空的，先在 CHANGELOG.md 里填条目" >&2
+            exit 1
+          fi
+          {
+            printf '> 青简 Fcitx4 版，两个 deb 都在 Ubuntu 20.04（glibc 2.31）上构建。\n'
+            printf '> 安装：先装 `qingjian_*.deb`（引擎、设置程序），再装 `qingjian-fcitx4_*.deb`（Fcitx4 插件、托盘与皮肤）；装完执行 `fcitx -r`，并在用户会话跑一次 `qingjian-tray --setup`。\n\n'
+            cat "$NOTES"
+          } > "$RUNNER_TEMP/body.md"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "已提取 $VERSION 的更新说明（$(wc -l < "$NOTES") 行）"
+
+      - name: 创建或重置草稿 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.notes.outputs.tag }}
+          VERSION: ${{ steps.notes.outputs.version }}
+          BODY: ${{ runner.temp }}/body.md
+        run: |
+          TITLE="青简 Fcitx4 $VERSION"
+          PRERELEASE=()
+          [[ "$VERSION" == *-* ]] && PRERELEASE=(--prerelease --latest=false)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --draft --title "$TITLE" --notes-file "$BODY" "${PRERELEASE[@]+"${PRERELEASE[@]}"}"
+            echo "已重置草稿 Release $TAG"
+          else
+            gh release create "$TAG" --draft --verify-tag --title "$TITLE" --notes-file "$BODY" "${PRERELEASE[@]+"${PRERELEASE[@]}"}"
+            echo "已创建草稿 Release $TAG"
+          fi
+
+  build:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    container:
+      image: ubuntu:20.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      # 20.04 镜像里没有 git，checkout 之前先装
+      - name: 准备包源与 git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates curl
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 安装构建依赖
+        run: |
+          apt-get install -y --no-install-recommends \
+            build-essential cmake g++ g++-10 pkg-config python3 dpkg-dev git curl ca-certificates \
+            libssl-dev fcitx-libs-dev libx11-dev libxres-dev nlohmann-json3-dev
+
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.96.0
+
+      # 上传要用 gh，20.04 镜像里没带；钉死一个发行版，不靠 apt 源
+      - name: 安装 GitHub CLI
+        run: |
+          GH_VER=2.68.0
+          curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VER}/gh_${GH_VER}_linux_amd64.tar.gz" \
+            | tar -xz -C /tmp
+          install -m755 "/tmp/gh_${GH_VER}_linux_amd64/bin/gh" /usr/local/bin/gh
+
+      - name: 取随包词库与模型
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/release/data-fetch.sh
+
+      - name: 构建 deb
+        run: apps/linux/packaging/build-local.sh
+
+      - name: 上传 deb 并发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          OUT=target/linux-pkg/out
+          (cd "$OUT" && sha256sum ./*.deb > SHA256SUMS-fcitx4.txt)
+          gh release upload "$TAG" "$OUT"/*.deb "$OUT/SHA256SUMS-fcitx4.txt" --clobber
+          PRERELEASE=()
+          [[ "$VERSION" == *-* ]] && PRERELEASE=(--prerelease --latest=false)
+          gh release edit "$TAG" --draft=false "${PRERELEASE[@]+"${PRERELEASE[@]}"}"
+          echo "已发布 Release $TAG"
