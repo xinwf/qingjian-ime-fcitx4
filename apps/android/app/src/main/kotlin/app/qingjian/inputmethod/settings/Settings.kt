@@ -28,6 +28,9 @@ data class Settings(
     /** 上次用的语言与中英键的另一边（[app.qingjian.inputmethod.service.input.Language] 的名字），没记过为 null。 */
     val language: String?,
     val partner: String?,
+    /** 快捷翻译上次选的双向语言对（ISO 639-1 代码），没记过为 null。 */
+    val translateSource: String?,
+    val translateTarget: String?,
     /** 长按挑语言时另一边固定中文。 */
     val keepChinese: Boolean,
     /** 按住空格不动进语音（缺省开）；关了长按空格只挪光标。 */
@@ -40,6 +43,26 @@ data class Settings(
     val longPressUpper: Boolean,
     /** 在删除键上往上一划清掉光标前的全部文字（缺省开），候选条上给「撤销」。 */
     val flickClear: Boolean,
+    /** 在删除键上往下划删掉光标前的整行（缺省关）；与上划清空并存，方向不同。 */
+    val flickDeleteLine: Boolean,
+    /** 在删除键上往左划删掉光标前的一个词（缺省关）；英文数字按整词，汉字按一个字，组句里看 [flickDeleteByCharChinese]。 */
+    val flickDeleteWord: Boolean,
+
+    /**
+     * 左划/左拖删词时，组句里的中文一步退多少：**开 = 按音节，关（缺省）= 按字**。
+     *
+     * 正文里的中文本来就以「一个字」为一段（见 `DeleteStep`），这个开关只管还没上屏的拼音：
+     * 关着时和按一下删除键一样，一个字母算一格（按字 = 按拼音里的字走）；
+     * 开着时按音节，一下退掉一个汉字的拼音（`ni'hao` 一步退掉 `hao`），改错音节时少点几下。
+     */
+    val flickDeleteByCharChinese: Boolean,
+
+    /**
+     * 拖删时对**英文/数字**逐字（缺省关 = 按整词）。
+     *
+     * 英文词是一长串字母，想精准删到某个字母时打开；关着就是一次退一个词。
+     */
+    val flickDeleteByCharEnglish: Boolean,
     /** 按住空格左右滑逐字挪光标（缺省开）；关了空格上横滑不响应。 */
     val spaceCursor: Boolean,
     /** 键位排法：缺省是 [Arrangement.STANDARD]，另一套挪动了几个键的位置，见 [Arrangement]。 */
@@ -52,6 +75,8 @@ data class Settings(
     val shuangpinHints: Boolean,
     /** 五笔与拼音混输（同 PC 五笔、拼音两边都开）。 */
     val wubiMixed: Boolean,
+    /** 单用五笔时满码空码后再敲字母，清掉错码从新字母重起（同 PC 的 `[code.wubi86] clear_on_empty`）。 */
+    val wubiClearOnEmpty: Boolean,
     /** 记剪贴板历史（复制的文字、图片存在本机）。 */
     val recordClipboard: Boolean,
     /** 剪贴板最多存多少条，超了丢最旧的。 */
@@ -79,8 +104,10 @@ data class Settings(
     val textSize: TextSize,
     /** 工具栏中间那排放的工具，按勾的先后排（#777）。 */
     val toolbar: List<ToolbarTool>,
+    /** 实验开关：启用 Rust 全自绘键盘（`qingjian-mobile` + `AndroidBitmap_lockPixels`）。 */
+    val rustKeyboard: Boolean,
 ) {
-    enum class Layout { QWERTY, NINE_KEY, ZHUYIN, SHUANGPIN, WUBI }
+    enum class Layout { QWERTY, NINE_KEY, FOURTEEN_KEY, ZHUYIN, SHUANGPIN, WUBI }
 
     /**
      * 键位排法。改了按键位置的放进另一套，缺省那套一直不变（肌肉记忆）：
@@ -101,6 +128,8 @@ data class Settings(
         const val KEY_TRADITIONAL = "traditional"
         const val KEY_LANGUAGE = "language"
         const val KEY_PARTNER = "language_partner"
+        const val KEY_TRANSLATE_SOURCE = "translate_source"
+        const val KEY_TRANSLATE_TARGET = "translate_target"
         const val KEY_KEEP_CHINESE = "keep_chinese"
         const val KEY_VOICE_HOLD_SPACE = "voice_hold_space"
         const val KEY_SWIPE_INPUT = "swipe_input"
@@ -108,11 +137,16 @@ data class Settings(
         const val KEY_LONG_PRESS_UPPER = "long_press_upper"
         const val KEY_SPACE_CURSOR = "space_cursor"
         const val KEY_FLICK_CLEAR = "flick_clear"
+        const val KEY_FLICK_DELETE_LINE = "flick_delete_line"
+        const val KEY_FLICK_DELETE_WORD = "flick_delete_word"
+        const val KEY_FLICK_DELETE_BY_CHAR_CHINESE = "flick_delete_by_char_chinese"
+        const val KEY_FLICK_DELETE_BY_CHAR_ENGLISH = "flick_delete_by_char_english"
         const val KEY_ARRANGEMENT = "arrangement"
         const val KEY_SHUANGPIN = "shuangpin_scheme"
         const val KEY_SHUANGPIN_RAW = "shuangpin_raw_preedit"
         const val KEY_SHUANGPIN_HINTS = "shuangpin_hints"
         const val KEY_WUBI_MIXED = "wubi_mixed"
+        const val KEY_WUBI_CLEAR_ON_EMPTY = "wubi_clear_on_empty"
         const val KEY_RECORD_CLIPBOARD = "record_clipboard"
         const val KEY_CLIPBOARD_LIMIT = "clipboard_limit"
         const val KEY_CODE_HIGHLIGHT = "code_highlight"
@@ -121,6 +155,8 @@ data class Settings(
         const val KEY_PAIR_PUNCTUATION = "pair_punctuation"
         const val KEY_ENGLISH_PAIR_PUNCTUATION = "english_pair_punctuation"
         const val KEY_ENGLISH_IN_CHINESE = "english_in_chinese"
+        const val KEY_ENGLISH_MAX_IN_CHINESE = "english_max_in_chinese"
+        const val KEY_ENGLISH_MIN_POSITION = "english_min_position"
         const val KEY_CHINESE_FIRST = "chinese_first"
         const val KEY_ENGLISH_CANDIDATES = "english_candidates"
         const val KEY_LEARNING_LANGUAGE = "learning_language"
@@ -128,7 +164,9 @@ data class Settings(
         const val KEY_LEARNING = "learning"
         const val KEY_HOLD_SELECTIONS = "hold_selections"
         const val KEY_SPELLING_CORRECTION = "spelling_correction"
+        const val KEY_ZERO_INITIAL_ABBREVIATION = "zero_initial_abbreviation"
         const val KEY_FOLLOW_UPS = "follow_ups"
+        const val KEY_CANDIDATE_DIFF_HIGHLIGHT = "candidate_diff_highlight"
         const val KEY_EMOJI = "emoji"
         const val KEY_KAOMOJI = "kaomoji"
         const val KEY_SYMBOLS = "symbols"
@@ -143,6 +181,7 @@ data class Settings(
         const val KEY_APPEARANCE = "appearance"
         const val KEY_TEXT_SIZE = "text_size"
         const val KEY_TOOLBAR = "toolbar"
+        const val KEY_RUST_KEYBOARD = "rust_keyboard"
 
         /** 没选过时的主题，同 PC 的缺省主题。 */
         const val DEFAULT_THEME = "qingjian"
@@ -179,12 +218,18 @@ data class Settings(
                 traditional = prefs.getBoolean(KEY_TRADITIONAL, false),
                 language = prefs.getString(KEY_LANGUAGE, null),
                 partner = prefs.getString(KEY_PARTNER, null),
+                translateSource = prefs.getString(KEY_TRANSLATE_SOURCE, null),
+                translateTarget = prefs.getString(KEY_TRANSLATE_TARGET, null),
                 keepChinese = prefs.getBoolean(KEY_KEEP_CHINESE, true),
                 voiceHoldSpace = prefs.getBoolean(KEY_VOICE_HOLD_SPACE, true),
                 swipeInput = prefs.getBoolean(KEY_SWIPE_INPUT, false),
                 flickSymbols = prefs.getBoolean(KEY_FLICK_SYMBOLS, true),
                 longPressUpper = prefs.getBoolean(KEY_LONG_PRESS_UPPER, false),
                 flickClear = prefs.getBoolean(KEY_FLICK_CLEAR, true),
+                flickDeleteLine = prefs.getBoolean(KEY_FLICK_DELETE_LINE, false),
+                flickDeleteWord = prefs.getBoolean(KEY_FLICK_DELETE_WORD, false),
+                flickDeleteByCharChinese = prefs.getBoolean(KEY_FLICK_DELETE_BY_CHAR_CHINESE, false),
+                flickDeleteByCharEnglish = prefs.getBoolean(KEY_FLICK_DELETE_BY_CHAR_ENGLISH, false),
                 spaceCursor = prefs.getBoolean(KEY_SPACE_CURSOR, true),
                 arrangement = Arrangement.entries.firstOrNull { it.name == prefs.getString(KEY_ARRANGEMENT, null) }
                     ?: Arrangement.STANDARD,
@@ -192,6 +237,7 @@ data class Settings(
                 shuangpinRawPreedit = prefs.getBoolean(KEY_SHUANGPIN_RAW, false),
                 shuangpinHints = prefs.getBoolean(KEY_SHUANGPIN_HINTS, true),
                 wubiMixed = prefs.getBoolean(KEY_WUBI_MIXED, false),
+                wubiClearOnEmpty = prefs.getBoolean(KEY_WUBI_CLEAR_ON_EMPTY, false),
                 recordClipboard = prefs.getBoolean(KEY_RECORD_CLIPBOARD, true),
                 clipboardLimit = prefs.getInt(KEY_CLIPBOARD_LIMIT, SettingChoices.defaultClipboardLimit).coerceAtLeast(1),
                 codeHighlight = prefs.getBoolean(KEY_CODE_HIGHLIGHT, true),
@@ -201,13 +247,19 @@ data class Settings(
                     pairPunctuation = prefs.getBoolean(KEY_PAIR_PUNCTUATION, true),
                     englishPairPunctuation = prefs.getBoolean(KEY_ENGLISH_PAIR_PUNCTUATION, false),
                     englishInChinese = prefs.getBoolean(KEY_ENGLISH_IN_CHINESE, true),
+                    englishMaxInChinese = prefs.getInt(KEY_ENGLISH_MAX_IN_CHINESE, SettingChoices.defaultEnglishMaxInChinese)
+                        .coerceIn(1, SettingChoices.englishMaxLimit),
+                    englishMinPosition = prefs.getInt(KEY_ENGLISH_MIN_POSITION, SettingChoices.defaultEnglishMinPosition)
+                        .coerceIn(1, SettingChoices.englishMinPositionLimit),
                     chineseFirst = prefs.getBoolean(KEY_CHINESE_FIRST, false),
                     learningLanguage = learningLanguage(context),
                     traditionalVariant = prefs.getString(KEY_TRADITIONAL_VARIANT, null) ?: SettingChoices.defaultTraditionalVariant,
                     learning = prefs.getBoolean(KEY_LEARNING, true),
                     holdSelections = prefs.getBoolean(KEY_HOLD_SELECTIONS, true),
                     spellingCorrection = prefs.getBoolean(KEY_SPELLING_CORRECTION, true),
+                    zeroInitialAbbreviation = prefs.getBoolean(KEY_ZERO_INITIAL_ABBREVIATION, false),
                     followUps = prefs.getBoolean(KEY_FOLLOW_UPS, true),
+                    candidateDiffHighlight = prefs.getBoolean(KEY_CANDIDATE_DIFF_HIGHLIGHT, true),
                     emoji = prefs.getInt(KEY_EMOJI, SettingChoices.defaultEmoji),
                     kaomoji = prefs.getInt(KEY_KAOMOJI, SettingChoices.defaultKaomoji),
                     symbols = prefs.getInt(KEY_SYMBOLS, SettingChoices.defaultSymbols),
@@ -225,6 +277,7 @@ data class Settings(
                 appearance = Appearance.of(prefs.getString(KEY_APPEARANCE, null)),
                 textSize = TextSize.of(prefs.getString(KEY_TEXT_SIZE, null)),
                 toolbar = ToolbarTool.parse(prefs.getString(KEY_TOOLBAR, null)),
+                rustKeyboard = prefs.getBoolean(KEY_RUST_KEYBOARD, true),
             )
         }
     }

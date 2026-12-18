@@ -7,7 +7,7 @@ use super::App;
 use crate::error::RenderError;
 use crate::fonts::FontLibrary;
 use crate::stage::{Painted, Stage};
-use crate::ui::{Event, Interaction, Key, Ui};
+use crate::ui::{Event, Interaction, Key, TouchEvent, TouchPhase, Ui};
 
 /// 输入框光标亮、灭各多久（同 Windows 默认的闪烁间隔）。
 const CARET_BLINK: Duration = Duration::from_millis(530);
@@ -108,8 +108,17 @@ impl<A: App> Runner<A> {
     pub fn set_active(&mut self, active: bool) {
         self.app.set_active(active);
         self.active = active;
+        self.interaction.set_window_active(active);
         self.blink_from = Instant::now();
         self.stale = true;
+    }
+
+    /// 窗口最大化状态变了（Windows 自绘标题栏切换最大化 / 还原图标）。
+    pub fn set_maximized(&mut self, maximized: bool) {
+        if self.interaction.window_maximized() != maximized {
+            self.interaction.set_window_maximized(maximized);
+            self.stale = true;
+        }
     }
 
     /// 输入框有焦点时，光标下一次亮灭翻转的时刻；宿主等到那时再要一帧。没在闪为 `None`。
@@ -128,7 +137,16 @@ impl<A: App> Runner<A> {
 
     /// 处理一个输入事件，返回要不要重画。
     pub fn handle(&mut self, event: &Event) -> bool {
-        if matches!(event, Event::Key(_) | Event::Text(_) | Event::PointerDown) {
+        if matches!(
+            event,
+            Event::Key(_)
+                | Event::Text(_)
+                | Event::PointerDown
+                | Event::Touch(TouchEvent {
+                    phase: TouchPhase::Down,
+                    ..
+                })
+        ) {
             self.blink_from = Instant::now();
         }
         let response = self.interaction.handle(event);
@@ -173,15 +191,22 @@ impl<A: App> Runner<A> {
         // 布局挪动可能让指针换了元素，悬停状态变了要按新状态再建一次；再变也不追了，下次事件会改正
         let spotlight = self.app.spotlight();
         self.interaction.set_spotlight(spotlight);
+        if let Some(locale) = self.app.locale() {
+            self.stage.text().set_locale(locale);
+        }
         let mut attempts = 0;
         let (scene, root, content) = loop {
             let mut ui = Ui::new(&self.interaction);
             let root = self.app.view(&mut ui, scale, size)?;
             ui.attach_overlays(root)?;
+            let reveals = ui.take_reveals();
             let (mut scene, elements) = ui.finish();
             let content = scene.layout(root, self.stage.text())?;
             attempts += 1;
             let mut again = self.interaction.attach(&scene, root, elements)?;
+            for key in reveals {
+                again |= self.interaction.reveal(key, 0.0);
+            }
             if spotlight != self.revealed {
                 self.revealed = spotlight;
                 // 滚动区的大小这一帧才量出来，滚了要按新位置再建一次

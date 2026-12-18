@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# //! 打 Linux AppImage：target/appimage/Qingjian-<版本>-x86_64.AppImage（Server、设置程序、Fcitx5 插件、产品数据）。
+# //! 打 Linux AppImage：target/appimage/qingjian-<版本>-linux-x86_64.AppImage（Server、设置程序、Fcitx5 插件、产品数据）。
 # //! 在 Debian 13 容器里编（见同目录 Dockerfile），先跑 tools/release/data-fetch.sh；要 docker。装法与限制见 docs/notes/linux-appimage.md。
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -34,7 +34,7 @@ in_container() {
   cp "$appdir/usr/share/icons/hicolor/256x256/apps/qingjian.png" "$appdir/qingjian.png"
   ln -s qingjian.png "$appdir/.DirIcon"
   printf '%s\n' "$version" > "$appdir/usr/share/qingjian/appimage-version"
-  local name="Qingjian-$version-x86_64.AppImage"
+  local name="qingjian-$version-linux-x86_64.AppImage"
   rm -f "$out/AppDir.squashfs" "$out/$name"
   mksquashfs "$appdir" "$out/AppDir.squashfs" -root-owned -noappend -comp zstd -Xcompression-level 19 -b 1M -quiet
   cat "$out/cache/runtime-$runtime_tag" "$out/AppDir.squashfs" > "$out/$name"
@@ -55,7 +55,13 @@ if [[ "$version" == *-dev ]]; then
   version+="-$(git rev-parse --short=7 HEAD)"
   git diff --quiet HEAD || version+='+'
 fi
-tools/release/data-fetch.sh --verify
+# 构建标识进设置程序的「关于」页：git 短哈希（工作区有改动加 +）与日期，与 macOS 的 bundle.sh 一致；不是 git 仓库就不设
+if rev=$(git -C "$root" rev-parse --short HEAD 2>/dev/null); then
+  [[ -z "$(git -C "$root" status --porcelain 2>/dev/null)" ]] || rev+='+'
+  QINGJIAN_BUILD="$rev · $(date +%Y-%m-%d)"
+  export QINGJIAN_BUILD
+fi
+tools/release/data-fetch.sh --verify --platform linux
 mkdir -p "$out/cache" "$out/cargo-home"
 runtime="$out/cache/runtime-$runtime_tag"
 if [[ ! -f "$runtime" || "$(sha256 "$runtime")" != "$runtime_sha256" ]]; then
@@ -66,6 +72,6 @@ fi
 image="qingjian-appimage-build:$(sha256 "$here/Dockerfile" | cut -c1-12)"
 docker image inspect "$image" >/dev/null 2>&1 || docker build -t "$image" "$here"
 # 以宿主用户跑，产物归宿主用户；registry 缓存放 target/appimage/cargo-home，第二次起不用重下依赖
-docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_HOME=/cargo -e CMAKE_BUILD_PARALLEL_LEVEL \
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_HOME=/cargo -e CMAKE_BUILD_PARALLEL_LEVEL -e QINGJIAN_BUILD \
   -v "$out/cargo-home:/cargo" -v "$root:$root" -w "$root" "$image" \
   bash "$here/build.sh" --in-container "$version"

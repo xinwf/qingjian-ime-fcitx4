@@ -6,6 +6,12 @@ use serde_json::json;
 
 use crate::reply::{self, ReplySchema};
 
+/// 联想回复的 token 上限：几条短句足够，防止模型长篇大论。
+pub(crate) const MAX_TOKENS: u32 = 200;
+
+/// 采样温度：联想要稳，不要花。
+pub(crate) const TEMPERATURE: f32 = 0.3;
+
 /// 系统提示。语言跟随上下文，不限定中文。
 pub const SYSTEM_PROMPT: &str = "\
 你是一个拼音输入法的云端联想引擎。用户正在打拼音，还没选词。你会收到一段 JSON：\
@@ -19,8 +25,8 @@ local_sentence（本地整句转换的结果，可能错）、local_candidates�
 输出 JSON：{\"words\": [{\"text\": \"…\", \"pinyin\": \"…\"}], \"sentence\": \"…\" 或 null}
 
 words：用户最可能想输入、而本地又给不出（或排错了）的词或短语，0 到 max_items 个，按可能性排序。要求：
-- 按 letters 推断用户想打什么，允许纠正错字、漏字、多字（如 zhgdoima → 这个东西吗）；pinyin 给该词**正确**的全拼，音节间用空格，字数等于音节数，\
-  不要比用户敲的多出或少掉音节；
+- 按 letters 推断用户想打什么，拼音允许纠正错字、漏字、多字（如 zhgdoima → 这个东西吗）。pinyin 用空格分段：每个汉字给一个正确的全拼音节，\
+夹在中文里的连续英文字母或数字按用户输入原样给一段（如 woyongapi → 我用API，pinyin 为 wo yong api）。不要增减音节或补写英文；
 - 你的价值在：本地词库缺的术语、新词、人名机构名、缩写扩展；按 before / after 体现的领域（财务、软件开发、医学……）选对同音词；纠正错拼；
 - **letters 里的单个字母是声母缩写，不是完整音节**：不要按缩写拼凑出词来（「复合语气」「符号映射」这种首字母硬凑的不算答案，宁可不给）；
 - 只给真实存在的词，不要生造（「不态」「步太」这种组合）；不确定就少给；
@@ -48,12 +54,14 @@ question（输入法本地把拼音转成的汉字，可能有错字，只是帮
 answers：1 到 max_items 个，按可能性排序。text 是能直接上屏的字、词或短答案，不要解释；\
 pinyin 是 text 的带声调拼音（如 sēn），非中文答案给空字符串。不确定就少给，实在不懂就给空数组。";
 
-/// 翻译的系统提示：中文选区译成学习语言，外文选区译回中文，只要译文。方向由 Core 按文字判断，模型兜底。
+/// 翻译的系统提示：支持单目标语言与双向语言对（`source_language` ⇄ `target_language`），只要译文。
 pub const TRANSLATE_SYSTEM_PROMPT: &str = "\
-你是一个输入法的翻译助手。用户在应用里选中了一段文字并按了翻译快捷键，你会收到 JSON：\
-text（选中的原文）、target_language（目标语言代码：zh 中文、en 英语、ja 日语、es 西班牙语、vi 越南语、de 德语）。\
+你是一个输入法的翻译助手。用户在应用里输入或选中了一段文字触发翻译，你会收到 JSON：\
+text（原文）、target_language（目标语言代码：zh 中文、en 英语、ja 日语、es 西班牙语、vi 越南语、de 德语），\
+以及可选的 source_language（语言对的另一端语言代码）。\
 把 text 完整、自然地译成目标语言，保留原文的语气、换行与标点习惯；\
-原文已经是目标语言时：目标不是中文就改译成中文，目标是中文就原样返回。\
+若同时给出 source_language 且原文已经是 target_language，则改译成 source_language；\
+未给出 source_language 时，原文已经是目标语言则目标不是中文就改译成中文，目标是中文就原样返回。\
 目标语言是德语时遵守德语正写法：名词首字母必须大写，使用变元音 ä/ö/ü 与 ß，不要写成 ae/oe/ue/ss。\
 不要解释、不要加引号、不要加「译文：」之类的前缀。\
 输出 JSON：{\"sentence\": \"译文\"}";
@@ -151,6 +159,9 @@ struct QuestionMessage<'a> {
 struct TranslateMessage<'a> {
     text: &'a str,
 
+    #[serde(skip_serializing_if = "str::is_empty")]
+    source_language: &'a str,
+
     target_language: &'a str,
 }
 
@@ -161,6 +172,7 @@ pub fn user_prompt(request: &PredictionRequest) -> String {
     ) {
         return serde_json::to_string(&TranslateMessage {
             text: &request.text,
+            source_language: &request.source_language,
             target_language: &request.target_language,
         })
         .unwrap_or_default();
@@ -381,6 +393,7 @@ mod tests {
             max_items: 2,
             want_sentence,
             text: String::new(),
+            source_language: String::new(),
             target_language: String::new(),
         }
     }
@@ -476,7 +489,13 @@ mod tests {
         translate.text = "我想去吃饭".to_owned();
         translate.target_language = "en".to_owned();
         assert_eq!(system_prompt(&translate), TRANSLATE_SYSTEM_PROMPT);
-        assert!(user_prompt(&translate).contains("\"target_language\":\"en\""));
+        let single_prompt = user_prompt(&translate);
+        assert!(single_prompt.contains("\"target_language\":\"en\""));
+        assert!(!single_prompt.contains("source_language"));
+        translate.source_language = "ja".to_owned();
+        let pair_prompt = user_prompt(&translate);
+        assert!(pair_prompt.contains("\"source_language\":\"ja\""));
+        assert!(pair_prompt.contains("\"target_language\":\"en\""));
         let reply = parse_reply(r#"{"sentence": "  I want to go eat.\n"}"#, &translate);
         assert_eq!(reply.sentence.as_deref(), Some("I want to go eat."));
         assert!(reply.words.is_empty());

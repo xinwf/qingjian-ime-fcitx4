@@ -3,6 +3,7 @@
 use ::jni::JNIEnv;
 use ::jni::objects::{JObject, JString};
 use ::jni::sys::{jboolean, jint, jlong, jstring};
+use qingjian_core::nine_key::Keypad;
 
 use super::frame;
 use crate::session::Session;
@@ -25,8 +26,9 @@ pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_backspace<'loca
     env: JNIEnv<'local>,
     _this: JObject<'local>,
     handle: jlong,
+    repeat: jboolean,
 ) -> jstring {
-    frame(env, handle, Session::backspace)
+    frame(env, handle, |session| session.backspace(repeat != 0))
 }
 
 #[unsafe(no_mangle)]
@@ -102,6 +104,16 @@ pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_commitRaw<'loca
     frame(env, handle, Session::commit_raw)
 }
 
+/// 删掉组句里光标前的一个音节（拖删「中文逐字」开着时的一步）。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_deleteSyllable<'local>(
+    env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    handle: jlong,
+) -> jstring {
+    frame(env, handle, Session::delete_syllable)
+}
+
 /// 删除键上划清掉了光标前的 `text`（壳已经删了）：帧里放一个「撤销」。
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_cleared<'local>(
@@ -131,8 +143,14 @@ pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_setNineKey<'loc
     _this: JObject<'local>,
     handle: jlong,
     on: jboolean,
+    fourteen: jboolean,
 ) -> jstring {
-    frame(env, handle, |session| session.set_nine_key(on != 0))
+    let keypad = match (on != 0, fourteen != 0) {
+        (false, _) => None,
+        (true, false) => Some(Keypad::Nine),
+        (true, true) => Some(Keypad::Fourteen),
+    };
+    frame(env, handle, |session| session.set_nine_key(keypad))
 }
 
 #[unsafe(no_mangle)]
@@ -233,6 +251,9 @@ pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_setWubi<'local>
     handle: jlong,
     on: jboolean,
     mixed: jboolean,
+    clear_on_empty: jboolean,
 ) -> jstring {
-    frame(env, handle, |session| session.set_wubi(on != 0, mixed != 0))
+    frame(env, handle, |session| {
+        session.set_wubi(on != 0, mixed != 0, clear_on_empty != 0)
+    })
 }

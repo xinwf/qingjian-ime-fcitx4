@@ -54,11 +54,11 @@
 - [ ] 快捷短语（`i` 前缀）：编码 → 短语表，用户可增删
 - [x] 问字模式离线版：拆字表按部件查字（拆字字典 CC BY 3.0，不用 IDS），云端版已有；2026-11-06 加笔画与混输
 - [ ] 双拼收尾：菜单栏增加方案切换
-- [x] 双拼方案数据化：用户在 `schemes/<id>/scheme.toml` 写 `type = "shuangpin"` 就是一套方案，可拿内置方案当底子只改几个键（2026-10-20，Linux 未接）
+- [x] 双拼方案数据化：用户在 `schemes/<id>/scheme.toml` 写 `type = "shuangpin"` 就是一套方案，可拿内置方案当底子只改几个键（2026-10-20；Linux 于 2026-11-05 接入）
 - [ ] 双拼解码支持同码出多个读音——小浪的 `lk`（lai / lia）、`nm`（niang / nen）、`dk`（dai / dia）、`un`（en / eng）现在只解第一个，做完去掉 `every_syllable_round_trips` 里小浪的四个例外（#129）
 - [ ] 辅码（issue #8，设计见 [docs/design/aux-code.md](../design/aux-code.md)）：触发键（缺省 `;`，与「非拼音键进直输段 / 全角标点」排优先级）与逐键即筛、词级过滤、辅码态隐藏无码词；码表走 Rime yaml 导入（`columns` 必须解析、`import_tables` 跨文件合表、「有词无码」行要报警）；码表存**独立码索引**（两段式查询，别复用词库 Slot）；
   原生表只带笔画（CNS11643 笔顺 + 大陆序覆盖表 `dict-convert stroke`，艹 3 / 辶 3 / 阝 2）；设置界面加「辅码」页（macOS 偏好设置 / Windows 设置程序：触发键、显示码、码表列表、导入）；第三方形码表（小鹤形 / 自然码形）不随包，走引导导入
-  - [ ] 整句 + 辅码：辅码态现在只出词候选，整句不出（`dongguaxigua;ppph` 拿不到「冬瓜西瓜」）；要做得把码逐字约束进整句词图（设计文档「后续」）。2026-10-20 用户定先不做
+  - [ ] 整句 + 辅码：引导键辅码态仍只出词候选（`dongguaxigua;ppph` 暂不出整句）；双拼直接辅码（#327）已将逐字辅码约束接入字节偏移整句词图（`direct_aux.rs` / `LatticeEdge::aux`）
 - [ ] 敲错边收尾：敲错四类代价与整段纠错代价 2026-09-12 已在冻结日志（12886 条可评）上扫过，都在峰上，不改（`docs/notes/constant-sweep.md`）；
   个人折扣上限（3）回放从零学分不出好坏，等 `user-typos.tsv` 能带进回放（`--user-dict`）再看；
   退格重打（组句内、跨上屏）已进输入日志 `retype` 事件（2026-09-12），攒够后先按 `docs/plan/model-eval.md` 的尺子算召回与误纠率，再决定喂不喂个人敲错表；
@@ -106,6 +106,7 @@
 ## 三、其他平台
 
 - [~] Windows TSF（Phase 5）：真机自用中，候选窗已覆盖商店 / 任务栏搜索（`uiAccess` + 自签）。
+  - [ ] 去掉 Server 在旧管道名 `\\.\pipe\qingjian` 上的过渡服务（`serve_pipe` 的 `legacy`，#699）：留它只为升级后没重启的应用里的老 DLL，它对 AppContainer 放行建实例，老 DLL 的连接可能被抢；按用户命名的管道发出去一个版本后就删。
   与 mac 功能齐平尚缺（按价值排；工时=开发+真机验证合计，单人；真机来回是大头）：
   - [~] **① 翻译选中文字 `translate_selection`**（★★★ / 中高 / 1.5–2 天）：**代码完成，待真机测**（2026-09-10）。
     新增 `RequestSelection` / `Selection{text,rect}` 两协议消息；DLL 异步只读会话（`com/selection.rs`，`GetSelection`+`GetText`+`GetTextExt`）
@@ -146,14 +147,11 @@
     GNOME Wayland 上改在快捷键交给应用前先原样上屏，鼠标换框仍会丢，见 [notes/linux-bringup.md](../notes/linux-bringup.md)
   - ~~安装脚本按已装框架分支安装、Server 的启动策略~~：`install.sh --frontend auto` 已做，systemd 用户单元 `qingjian-server.service` 随装（`--enable-service` 顺手 enable），两个前端共用一个 Server
   - `[general] preedit` 三档在 IBus 面板下逐个真机验（它的面板能力比 fcitx5 弱），坑见 [notes/linux-bringup.md](../notes/linux-bringup.md)
-- [ ] 安卓设置里加「拼写纠错」开关（`[general] spelling_correction`，2026-10-26 桌面三平台已接；安卓引擎缺省开着，Kotlin 设置页与 `InputOptions` 还没传这一项）
+- [x] 安卓设置里加「拼写纠错」开关（`[general] spelling_correction`；2026-11-22 起 `InputOptions` 与设置页都传了，同一批把 `zero_initial_abbreviation` 也接上：`InputOptions.zeroInitialAbbreviation` → `Session::set_options`，设置页「输入 → 拼音」多一个「零声母简写」）
 - [ ] 安卓的自定义短语与设置导入导出（#746）：桌面设置程序已能导入导出短语（与配置文件同一写法的 TOML）与设置（「高级」页），安卓的短语另存在 `PhraseBook`，要在安卓设置里加同样的导入导出、读写同一种文件，两边才能互相搬
 - [ ] 设置项的平台缺口（设置程序 `apps/settings/src/support/` 表里标「待实现」的项，输入法接上之前设置里不显示；测试逐条对照这里）：
   - [ ] 辅码：Linux
-  - [ ] 形码与自定义方案：Linux
-  - [ ] 五笔自动组词：Linux
-  - [ ] 默认英文模式：macOS
-  - [ ] 按应用记住中英模式：macOS、Linux
+  - [ ] 按应用记住中英模式：Linux
   - [ ] 中文与英文、数字之间自动加空格：Linux
   - [ ] 横排时 ↑ / ↓ 展开成多行：Linux
   - [ ] 横排时翻页键展开成多行：Linux
@@ -167,20 +165,29 @@
   - [ ] 双拼键位提示：Linux
   - [ ] 拼音行显示声调：Linux
   - [ ] 实验功能（知意、含章·通变）：Linux
+  - [ ] 知意按电源自动切档：Windows、Linux
   - [ ] 青简剪贴板：Linux
+  - [ ] v 模式参数 `cb` 读系统剪贴板：macOS、Linux
   - [ ] 小键盘数字：macOS、Linux
   - [ ] 双拼候选窗显示按键：Linux
   - [ ] 组句时切换单字模式：macOS、Linux
-  - [ ] 组句时按词跳：macOS、Linux
-  - [ ] 候选字粗细：macOS
-  - [ ] 成对符号自动补全：macOS、Linux
-  - [ ] 竖排在光标上方时倒着排：macOS
+  - [ ] 组句时按词跳：Linux
+  - [ ] 按音节首字母跳光标：Linux
+  - [ ] 成对符号自动补全：Linux
+  - [ ] 发音（朗读高亮的候选）：macOS、Linux
+  - [ ] 以词定字快捷键：macOS、Linux
 - [ ] 剪贴板局域网同步：Linux；扫码配对、Android 全屏霓虹灯、蓝牙兜底
+- [x] 安卓词库改成和桌面一样从词库仓库（qingjian-dicts）下载：随包只留通用与成语，其余领域词库与释义表在「词库」页列出来下载、更新、删除；学了还没装释义表的语言时首页提示去下载（2026-11-30，下载与桌面共用 `qingjian-download`）
 
 ## 四、其他输入方案
 
+- [x] 安卓 14 键（2026-11-30，Core 与九宫格共用 `nine_key`，换 `Keypad::Fourteen` 码表；第三排 Shift 位置放「分词」）：相邻两个字母并成一个键，键比全键盘大、歧义比九宫格少。Core 按歧义解码（可借鉴 `nine_key`，分组不同要单独做并跑回放），安卓加一套键盘布局，设置「输入方案」多一个方块（原型已画，排在全键盘后面）。键位（同搜狗等的 14 键）：
+  - 第一排 QW ER TY UI OP，键角 1～5；第二排 AS DF GH JK L，键角 6～0（上滑输入打数字）
+  - 第三排 Shift、ZX CV BN M、删除，四个字母键键角 ~ ! @ ?
+  - 最下一排与全键盘相同（符号、123、空格、中英、回车）
+- [ ] 安卓手写与笔画输入：常有人问，先评估再定
 - [ ] 五笔（86 版）：方案与分期见 [wubi.md](wubi.md)，第一期 Core + CLI + Windows；
   `[general] scheme` 收敛与配置迁移一起做（顺带解掉〇里的「配置文件版本迁移」）
 - [ ] 自定义形码方案：Core / 平台 / CLI / Windows / macOS / 新版设置程序已做（2026-10-20，见 [wubi.md](wubi.md) 五之三），
-  剩 Windows 与 macOS 真机验顶字和满码自动上屏、Linux 壳接形码
-- [ ] 复杂方案收尾（与上一条共用「输入方案」抽象）：注音只在 Core 与 Windows 接了，macOS 侧还没接；双拼的方案切换要等 `[general] scheme`
+  Linux 壳已接形码（2026-11-05，见 [验证记录](../notes/linux-wubi.md)）；剩 Windows 与 macOS 真机验顶字和满码自动上屏
+- [ ] 复杂方案收尾（与上一条共用「输入方案」抽象）：双拼的方案切换要等 `[general] scheme`

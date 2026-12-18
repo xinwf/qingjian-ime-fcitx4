@@ -12,6 +12,8 @@ pub(crate) mod view;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows::Win32::Foundation::{E_INVALIDARG, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC};
@@ -35,6 +37,7 @@ pub use self::click::CandidateClicks;
 use self::key_hint::KeyHintWindow;
 pub(crate) use self::render_data::RenderData;
 use self::theme::Theme;
+use super::layered::backdrop::Backdrop;
 use super::layered::{self, Layered};
 use super::monitor;
 use super::painter::SharedPainter;
@@ -86,11 +89,17 @@ pub(crate) struct CandidateWindow {
     /// 高亮的过渡会把正着那帧当上一帧，每敲一键都从顶上滑到 1。
     reversed: Cell<bool>,
 
+    /// 同步给 Router 线程读的当前倒排状态，用来翻转竖排倒序时的上下方向键。
+    shared_reversed: Arc<AtomicBool>,
+
     /// 青简渲染器；`None` 走 GDI。
     painter: SharedPainter,
 
     /// 最近一次贴图时窗口左上角的屏幕坐标；动画帧贴在同一处。
     position: Cell<(i32, i32)>,
+
+    /// 主题写了 `material` 时垫在底下的系统亚克力。
+    backdrop: Backdrop,
 
     /// 旁边的键位提示窗口；建不成为 `None`，不显示键位提示。
     key_hint_window: Option<KeyHintWindow>,
@@ -101,7 +110,11 @@ pub(crate) struct CandidateWindow {
 
 impl CandidateWindow {
     /// 建一个隐藏的候选窗口；点中候选或译词时调 `on_click`。
-    pub(crate) fn new(painter: SharedPainter, on_click: CandidateClicks) -> Result<Self> {
+    pub(crate) fn new(
+        painter: SharedPainter,
+        on_click: CandidateClicks,
+        shared_reversed: Arc<AtomicBool>,
+    ) -> Result<Self> {
         CLASS.ensure(|| WNDCLASSEXW {
             lpfnWndProc: Some(wndproc),
             hInstance: super::module_handle(),
@@ -143,8 +156,10 @@ impl CandidateWindow {
             dark: Cell::new(dark),
             logged_dpi: Cell::new(None),
             reversed: Cell::new(false),
+            shared_reversed,
             painter,
             position: Cell::new((0, 0)),
+            backdrop: Backdrop::new(hwnd),
             key_hint_window,
             key_hint: RefCell::new(None),
         })
@@ -165,6 +180,11 @@ impl CandidateWindow {
         }
     }
 
+    /// 同步是否固定预留横排译文行高度（开启译文时为真）。
+    pub(crate) fn set_keep_annotation_line(&self, keep: bool) {
+        self.data.borrow_mut().keep_annotation_line = keep;
+    }
+
     /// 按光标矩形定位并显示：贴光标下方（放不下放上方），四周留出阴影。
     pub(crate) fn show(&self, anchor: RECT) {
         menu::close();
@@ -173,7 +193,7 @@ impl CandidateWindow {
         let guess = self.reversed.get();
         let rendered = self.render(guess).and_then(|rendered| {
             let reversed = self.reverses_above(&rendered, anchor);
-            self.reversed.set(reversed);
+            self.set_reversed(reversed);
             if reversed == guess {
                 Some(rendered)
             } else {
@@ -200,6 +220,8 @@ impl CandidateWindow {
                 self.position.set(position);
                 self.schedule(rendered.next_frame);
                 click::set_hits(rendered.hits.clone(), (content_x, content_y));
+                // 先垫材质再贴图：反过来的话刚换到玻璃主题那一帧会闪一下没底色的字
+                self.backdrop.update(rendered.material, self.dark.get());
                 layered::present(self.hwnd, &rendered.pixmap, position).map(|()| {
                     Some(RECT {
                         left: content_x,
@@ -210,7 +232,9 @@ impl CandidateWindow {
                 })
             }
             None => {
+                self.set_reversed(false);
                 click::set_hits(Vec::new(), (0, 0));
+                self.backdrop.update(None, self.dark.get());
                 self.show_gdi(anchor).map(|()| None)
             }
         };
@@ -243,6 +267,8 @@ impl CandidateWindow {
         let mut frame = data.render_frame();
         frame.reversed = reversed;
         self.painter.borrow_mut().as_mut().and_then(|painter| {
+            let material = self.backdrop.supported() && painter.material_allowed();
+            painter.set_material_support(material);
             painter.render_frame(&frame, data.layout, self.dark.get(), self.dpi.get())
         })
     }
@@ -310,17 +336,28 @@ impl CandidateWindow {
         )
     }
 
-    /// 在鼠标处弹右键菜单（深浅与 DPI 跟候选窗）。
+    /// 在鼠标处弹右键菜单（深浅与 DPI 跟候选窗）；主题用渲染器手里那份，不再读主题目录。
     pub(crate) fn show_menu(&self, menu: CandidateMenu) {
-        menu::open(menu, self.dark.get(), self.dpi.get());
+        let theme = self
+            .painter
+            .borrow()
+            .as_ref()
+            .map(|painter| painter.theme().clone());
+        menu::open(menu, self.dark.get(), self.dpi.get(), theme);
     }
 
     pub(crate) fn close_menu(&self) {
         menu::close();
     }
 
+    fn set_reversed(&self, reversed: bool) {
+        self.reversed.set(reversed);
+        self.shared_reversed.store(reversed, Ordering::Relaxed);
+    }
+
     pub(crate) fn hide(&self) {
         menu::close();
+        self.set_reversed(false);
         let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
         if let Some(window) = &self.key_hint_window {
             window.hide();

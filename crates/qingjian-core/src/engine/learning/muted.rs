@@ -1,6 +1,6 @@
 use qingjian_dictionary::{CodeTable, Dictionary, WordList};
 
-use super::{Forgotten, Learner};
+use super::{Forgotten, Learner, SkippedDelta};
 use crate::candidate::Candidate;
 use crate::sentence::{Context, UserNgram};
 
@@ -37,7 +37,7 @@ impl MutedLearner {
     }
 
     /// 两个开关任一生效就不写。
-    fn muted(&self) -> bool {
+    pub(in crate::engine) fn muted(&self) -> bool {
         self.private || self.disabled
     }
 
@@ -66,6 +66,10 @@ impl Learner for MutedLearner {
         self.inner.weight(text)
     }
 
+    fn has_weights(&self) -> bool {
+        self.inner.has_weights()
+    }
+
     fn record_choice(&mut self, input: &str, reading: &str, text: &str) {
         if !self.muted() {
             self.inner.record_choice(input, reading, text);
@@ -74,6 +78,10 @@ impl Learner for MutedLearner {
 
     fn choice_weight(&self, input: &str, text: &str) -> u32 {
         self.inner.choice_weight(input, text)
+    }
+
+    fn has_choices_for(&self, input: &str) -> bool {
+        self.inner.has_choices_for(input)
     }
 
     fn record_raw(&mut self, input: &str) {
@@ -107,6 +115,34 @@ impl Learner for MutedLearner {
     fn learn_word(&mut self, text: &str, syllables: &[String]) {
         if !self.muted() {
             self.inner.learn_word(text, syllables);
+        }
+    }
+
+    fn learn_auto_word(&mut self, text: &str, syllables: &[String]) {
+        if !self.muted() {
+            self.inner.learn_auto_word(text, syllables);
+        }
+    }
+
+    fn is_auto_user_word(&self, text: &str) -> bool {
+        self.inner.is_auto_user_word(text)
+    }
+
+    fn has_user_word(&self, text: &str) -> bool {
+        self.inner.has_user_word(text)
+    }
+
+    fn penalize_skipped(&mut self, input: &str, text: &str) -> SkippedDelta {
+        if !self.muted() {
+            self.inner.penalize_skipped(input, text)
+        } else {
+            SkippedDelta::default()
+        }
+    }
+
+    fn restore_skipped(&mut self, input: &str, text: &str, delta: SkippedDelta) {
+        if !self.muted() {
+            self.inner.restore_skipped(input, text, delta);
         }
     }
 
@@ -172,6 +208,10 @@ impl Learner for MutedLearner {
 
     fn forget_english(&mut self, word: &str) -> bool {
         self.inner.forget_english(word)
+    }
+
+    fn forget_pair(&mut self, previous: &str, word: &str) -> bool {
+        self.inner.forget_pair(previous, word)
     }
 
     // 降权与删词一样是用户明确要求的管理操作，私密中照做

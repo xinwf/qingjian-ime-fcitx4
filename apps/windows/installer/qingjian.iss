@@ -86,13 +86,14 @@ Source: "{#Repo}\apps\windows\tsf\resources\qingjian.ico"; DestDir: "{app}"; Fla
 ; —— 随包生成数据（只装运行时要的 .qj / .tsv，不装 dev 中间产物）——
 ; 随包词库从词库仓库取（tools\release\dicts.lock，data-fetch.sh 解到 data\generated），换随包词库要同步这几行与 build.ps1
 Source: "{#Repo}\data\generated\dict.qj";               DestDir: "{app}\data\generated"; Flags: ignoreversion
-Source: "{#Repo}\data\generated\lm.qj";                 DestDir: "{app}\data\generated"; Flags: ignoreversion
+Source: "{#Repo}\data\generated\zhangju-full.qjm";      DestDir: "{app}\data\generated"; Flags: ignoreversion
 Source: "{#Repo}\data\generated\glossary-en.qj";        DestDir: "{app}\data\generated"; Flags: ignoreversion
 Source: "{#Repo}\data\generated\glossary-zh.qj";        DestDir: "{app}\data\generated"; Flags: ignoreversion
 Source: "{#Repo}\data\generated\english.qj";            DestDir: "{app}\data\generated"; Flags: ignoreversion
 Source: "{#Repo}\data\generated\english-ipa.qj";        DestDir: "{app}\data\generated"; Flags: ignoreversion
 Source: "{#Repo}\data\generated\vietnamese.qj";         DestDir: "{app}\data\generated"; Flags: ignoreversion
 Source: "{#Repo}\data\generated\vietnamese-chinese.qj"; DestDir: "{app}\data\generated"; Flags: ignoreversion
+Source: "{#Repo}\data\generated\reigns.tsv";            DestDir: "{app}\data\generated"; Flags: ignoreversion
 Source: "{#Repo}\data\generated\dicts\idioms.qj";        DestDir: "{app}\data\generated\dicts"; Flags: ignoreversion
 Source: "{#Repo}\data\generated\dicts\general.qj";       DestDir: "{app}\data\generated\dicts"; Flags: ignoreversion
 ; 随包形码方案（五笔），Server 的 `dispatch::find_bundled_schemes` 在 data\generated\schemes 找
@@ -170,6 +171,8 @@ Type: filesandordirs; Name: "{app}\codes"
 Type: filesandordirs; Name: "{app}\assets\schemes"
 ; 随包音标表的旧位置，现在是 data\generated\english-ipa.qj
 Type: filesandordirs; Name: "{app}\assets\lexicon"
+; 旧版二元语言模型（已被含章·章句三元语言模型替代），升级时清掉
+Type: files; Name: "{app}\data\generated\lm.qj"
 ; 旧版本随包的领域词库、其他语种释义表与 TSV 词表：现在只随包 dicts.lock 里那几本，别的在设置里下载到用户目录。
 ; 先清掉再装，成语词库与通用扩展词库随后照样装回 dicts\
 Type: filesandordirs; Name: "{app}\data\generated\dicts"
@@ -180,11 +183,16 @@ Type: files; Name: "{app}\data\generated\glossary-de.qj"
 Type: files; Name: "{app}\data\generated\english.tsv"
 Type: files; Name: "{app}\data\generated\vietnamese.tsv"
 Type: files; Name: "{app}\data\generated\vietnamese-zh.tsv"
+; 0.3.3 及更早的 DLL 运行日志逐键记了打的字，新版不再记：升级时删掉旧的，不等它按天过期。
+; 以后的升级也照删，只是丢掉升级前几天的 DLL 排查记录。只清得到运行安装程序的这个用户；升级时还开着的应用里旧 DLL 没退出，当天可能再写一点，按天过期。
+Type: files; Name: "{localappdata}\Qingjian\logs\tsf.*.log"
 
 [UninstallDelete]
 ; 历次升级留下的旧版本 DLL（正常在升级时就删了；仍被占用的会留到这里）。
 Type: files; Name: "{app}\qingjian_tsf-*.dll"
 Type: files; Name: "{app}\qingjian-server.old-*.exe"
+; 运行日志只用来排查问题，卸载后没用了；学习数据与设置在别处，照旧保留。只清得到运行卸载程序的这个用户。
+Type: filesandordirs; Name: "{localappdata}\Qingjian\logs"
 
 [Code]
 function CreateMutex(Attributes: Longint; InitialOwner: BOOL; Name: String): THandle;

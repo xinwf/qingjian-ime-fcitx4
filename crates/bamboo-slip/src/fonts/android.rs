@@ -3,12 +3,7 @@
 
 use std::path::PathBuf;
 
-use cosmic_text::fontdb::Database;
-
 const SYSTEM_FONTS: &str = "/system/fonts";
-
-/// Noto CJK 集合里各地区那张面的字族名前缀。
-const NOTO_CJK: &str = "Noto Sans CJK ";
 
 fn system(names: &[&str]) -> Vec<PathBuf> {
     names
@@ -31,37 +26,38 @@ pub(super) fn ui_weight_fonts() -> Vec<PathBuf> {
     system(&["Roboto-Bold.ttf", "RobotoStatic-Bold.ttf"])
 }
 
-/// 汉字：Noto Sans CJK 一个集合里含简繁日韩，加载后由 [`keep_locale_cjk`] 只留 locale 那一张。
-pub(super) fn script_fonts(_locale: &str) -> Vec<PathBuf> {
-    system(&["NotoSansCJK-Regular.ttc", "NotoSansSC-Regular.otf"])
-}
-
-/// 只留 locale 那一张 Noto CJK 面。cosmic-text 在 Android 上没有按 locale 的回退表，
-/// 汉字会落到集合里排第一的 JP 面，「骨」「直」画成日本字形。
-pub(super) fn keep_locale_cjk(db: &mut Database, locale: &str) {
-    let region = match locale {
-        l if l.starts_with("ja") => "JP",
-        l if l.starts_with("ko") => "KR",
-        "zh-HK" => "HK",
-        "zh-TW" => "TC",
-        _ => "SC",
-    };
-    let others: Vec<_> = db
-        .faces()
-        .filter(|face| {
-            face.families.iter().any(|(name, _)| {
-                name.strip_prefix(NOTO_CJK)
-                    .is_some_and(|rest| !rest.starts_with(region))
-            })
-        })
-        .map(|face| face.id)
-        .collect();
-    for id in others {
-        db.remove_face(id);
+/// 汉字与系统符号：Noto Sans CJK 含简繁日韩，加载后只留 locale 那一张（见 `cjk_region`）；
+/// 优先选用主 CJK 字体，不重复加载两套 CJK；符号子集仅保留符号面板所需的精简集合。
+pub(super) fn script_fonts() -> Vec<PathBuf> {
+    let mut list = Vec::new();
+    for cjk in ["NotoSansCJK-Regular.ttc", "NotoSansSC-Regular.otf"] {
+        let p = PathBuf::from(format!("{SYSTEM_FONTS}/{cjk}"));
+        if p.is_file() {
+            list.push(p);
+            break;
+        }
     }
+    list.extend(system(&[
+        "NotoSansSymbols-Regular-Subsetted.ttf",
+        "NotoSansSymbols-Regular-Subsetted2.ttf",
+        "NotoSansSymbols-Regular.ttf",
+        "NotoSansSymbols2-Regular.ttf",
+        "NotoSansMath-Regular.ttf",
+    ]));
+    list
 }
 
-/// 彩色 emoji：Android 13 起是 COLRv1，旧机型是 CBDT 位图。
+/// 彩色 emoji：Android 13+ 主表情是 COLRv1（NotoColorEmoji.ttf），有主文件就跳过旧版 Legacy，
+/// 国旗拆在单独的 CBDT 文件（NotoColorEmojiFlags.ttf）。
 pub(super) fn emoji_fonts() -> Vec<PathBuf> {
-    system(&["NotoColorEmoji.ttf", "NotoColorEmojiLegacy.ttf"])
+    let mut list = Vec::new();
+    for primary in ["NotoColorEmoji.ttf", "NotoColorEmojiLegacy.ttf"] {
+        let p = PathBuf::from(format!("{SYSTEM_FONTS}/{primary}"));
+        if p.is_file() {
+            list.push(p);
+            break;
+        }
+    }
+    list.extend(system(&["NotoColorEmojiFlags.ttf"]));
+    list
 }

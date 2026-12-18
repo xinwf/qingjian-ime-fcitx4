@@ -1,4 +1,5 @@
 use std::io::{Read, Write};
+use std::time::{Duration, Instant};
 
 use qingjian_platform::protocol::{
     ClientMessage, Frame, IndicatorCommand, InputSettings, KeyEvent, PROTOCOL_VERSION, ScreenRect,
@@ -167,6 +168,17 @@ impl<S: Read + Write> EngineClient<S> {
         })
     }
 
+    /// 系统界面宿主里那扇进程内候选窗被点了：把目标报回 Server，选词 / 翻页仍走它那条链路。不回话。
+    pub fn candidate_hit(
+        &mut self,
+        hit: qingjian_platform::protocol::CandidateHit,
+    ) -> Result<(), ClientError> {
+        self.send(&ClientMessage::CandidateHit {
+            session: self.session,
+            hit,
+        })
+    }
+
     /// 问 Server 有没有待处理的目标模式，顺路取回最新的按键行为设置（每一拍都带）。
     pub fn sync_mode(&mut self) -> Result<ModeSyncReply, ClientError> {
         match self.call(&ClientMessage::SyncMode {
@@ -224,9 +236,26 @@ impl<S: Read + Write> EngineClient<S> {
         Ok(())
     }
 
-    /// 一问一答；对端在帧边界关闭算 [`ClientError::Closed`]。
+    /// 一问一答；对端在帧边界关闭算 [`ClientError::Closed`]。往返慢了记日志（含 Server 处理与管道排队）。
     fn call(&mut self, message: &ClientMessage) -> Result<ServerMessage, ClientError> {
+        let started = Instant::now();
         self.send(message)?;
-        read_message(&mut self.stream)?.ok_or(ClientError::Closed)
+        let reply = read_message(&mut self.stream)?.ok_or(ClientError::Closed);
+        report_round_trip(message, started.elapsed());
+        reply
     }
 }
+
+/// 往返慢了写进 DLL 日志，环节名只到消息种类。DLL 日志只在 Windows 上有，别的平台（单测）不记。
+#[cfg(windows)]
+fn report_round_trip(message: &ClientMessage, elapsed: Duration) {
+    let stage = match message {
+        ClientMessage::Key { .. } => "round-trip key",
+        ClientMessage::Poll { .. } => "round-trip poll",
+        _ => "round-trip other",
+    };
+    crate::com::log::slow(stage, elapsed);
+}
+
+#[cfg(not(windows))]
+fn report_round_trip(_: &ClientMessage, _: Duration) {}

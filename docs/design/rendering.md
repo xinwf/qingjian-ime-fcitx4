@@ -132,7 +132,8 @@
 - **壳**：`apps/android/core/src/strip/` 把帧里的候选换成 `Row`（译文按 120 点宽截断，用渲染器量宽），`renderStrip` 出 JSON 说明、`copyStrip` 把预乘 RGBA 拷进 Kotlin 的直接缓冲区，
   `Bitmap.copyPixelsFromBuffer` 直接吃，不用换字节序；缓冲区与位图只增不减地复用。高亮过渡先不播（主题 `with_animations(false)`）。
 - **字体**：`bamboo-slip/src/fonts/android.rs` 按清单读 `/system/fonts` 的 Roboto、Noto CJK、Noto 彩色 emoji。踩到两个坑：
-  Noto CJK 是 CFF2 可变字体，轮廓检查原来只认 `glyf` / `CFF `，汉字全成方框；cosmic-text 在 Android 上没有按 locale 的回退表，汉字落到集合里第一张 JP 面，「骨」「直」画成日本字形，加载后只留 locale 那张面。
+  Noto CJK 是 CFF2 可变字体，轮廓检查原来只认 `glyf` / `CFF `，汉字全成方框；cosmic-text 在 Android 上没有按 locale 的回退表，汉字落到集合里第一张 JP 面，「骨」「直」画成日本字形，加载后只留 locale 那张面；macOS 的 PingFang.ttc 同样装着港、澳、繁、简四版，只有全角标点的一段会落到排第一的港版，标点画在字格正中，所以三个平台共用同一个过滤（`fonts/cjk_region.rs`），过滤后留下的字族再接进 cosmic-text 的通用回退表（`fonts/fallback.rs`），只有标点的一段不按加载顺序随便挑字体。
+  用哪个地区的字形跟着用户正在打的文字走、不跟界面语言：候选窗这类显示面按简繁输出（以后日、韩输入法是 `ja` / `ko`），由壳经 `qingjian_platform::glyph_locale::TypedText` 填进帧数据；右键菜单与设置程序按界面语言（`ui_glyph_locale`）。简繁可以用快捷键随时切，所以字体库各地区版本都加载、按帧切换，不在建库时定死。
   厂商自带的界面字体没读，以后读 `/system/etc/fonts.xml` 再补。
 - **emoji**：Android 13 起系统 emoji 是 COLRv1（只有 `COLR` / `CPAL` / `glyf`，没有 CBDT），swash 画不出，渲染出来是空白。
   先由壳在词的位置上用 Canvas 补画（Rust 侧按码位标出含 emoji 的候选）；以后的出路是随包带 CBDT 版 Noto Color Emoji 或给栅格补 COLRv1。
@@ -140,6 +141,55 @@
 真机结果（Android 16 旗舰机，3.5 倍）：字体库冷启动约 6 ms、热启动不到 1.3 ms；候选条尺寸、无投影连续画 60 帧，中位约 1 ms、p90 不到 2.1 ms。
 同样的内容按桌面候选窗带投影要 30–37 ms，开销几乎全在投影的三遍模糊，手机上的浮窗类显示面要用投影时得另想办法（预画好的九宫格阴影图之类）。
 拼音行、高亮、生词橙色译文、横向滑动、点选上屏、长按译词气泡（高亮跟到气泡对着的候选）、emoji 补画均通过。
+
+## 移动端全自绘键盘 spike（2026-12-10，真机实测）
+
+评估 iOS 与 Android 双端全线改用 `bamboo-slip` + `qingjian-render` 自绘整块移动键盘（替代各端原生/Kotlin 键盘绘制），在分支 `spike/mobile-bamboo-slip` 上用共用 Rust crate `crates/bamboo-mobile-spike` 分别接 iOS（`apps/ios-spike`，含真实 `UIInputViewController` 键盘扩展）与 Android（`apps/android` `BambooSpikeActivity`）跑真机验证。
+
+### iOS 真机结果（iPhone 17 Pro Max，iOS 27.2，1320×798 px @ 3x，120Hz）
+
+先验 `swash` 路径，再验 Apple CoreText 栅格化路径（纯 Rust 调 CoreText + CoreGraphics 缓存单行预乘 RGBA 位图，零 `fontdb` 加载）：
+
+| 项目 | `cosmic-text` + `swash` | **Apple CoreText 后端** | 说明 |
+| --- | --- | --- | --- |
+| 简体中文（`青简拼音 骨直曜`） | ❌ 失败（退回日文冬青 + 缺字） | **通过（7,426 px，`.PingFang UI SC`）** | iOS 27.2 `PingFangUI.ttc`（60 MB）只有私有 `hvgl` 表，且系统无其他 `glyf`/`CFF` 简体中文字体 |
+| 彩色 Emoji（`😄👋🇨🇳`） | ❌ **0 px 全空白** | **通过（5,225 px，`.Apple Color Emoji UI`）** | iOS `AppleColorEmoji-160px.ttc`（136 MB）的 `sbix` 用 Apple 私有 LZFSE `emjc` 格式，`swash` 无法解码 |
+| 拉丁 / 日文 / 全角标点 | 标点退回日文 | **全通过（`.AppleSystemUIFont` / `.PingFang UI SC`）** | 原生光学字号与 `trak` 自动对齐 |
+| 文字后端冷启动 | 0.75 ms | **0.13 ms** | — |
+| 整键盘全帧重绘（60 帧） | p50 2.79 / p90 4.74 / max 9.82 ms | p50 **2.93** / p90 **4.54** / max **13.11 ms** | 全重绘偶发超 120Hz（8.33 ms）预算 |
+| **单键脏矩形重绘**（120 帧，均脏区 5.7%） | p50 0.18 / p90 0.35 / max 0.43 ms | p50 **0.19** / p90 **0.41** / max **0.49 ms** | 底图缓存 + 按行拷脏区零整图 clone，仅占 120Hz 预算 ~5% |
+| **双指多点 + 滑行脏矩形**（60 帧，均脏区 51.4%） | p50 1.03 / p90 1.20 / max 1.25 ms | p50 **1.09** / p90 **1.24** / max **1.30 ms** | 稳压 120Hz |
+| 20 个全新未缓存中文/Emoji 候选冷栅格 | — | **7.11 ms**（均 **0.35 ms/词**） | 每键 5 个新候选冷画约 1.75 ms |
+| 内存 `phys_footprint`（宿主 App） | 7.3 → 25.5 → 30.2 MB | **7.2 → 24.2 → 31.5 MB** | 含两份 4.2 MB 帧缓冲 + Swift `Data` 拷贝 + 诊断扫描；禁用整文件 `fs::read`（曾飙到 223 MB），所有字体与词库必须 mmap |
+| 键盘扩展包体（`BambooSpikeKeyboard.appex`） | — | **3.4 MB** | — |
+
+**iOS 结论**：`tiny-skia` + 底图缓存/脏矩形在 120Hz 下性能与包体完全过关；但 iOS（及 macOS 26+）必须给 `bamboo-slip` 补一层 **Apple CoreText 字形/行栅格后端**，一次性解决 `hvgl` 苹方与 `emjc` Emoji，并避免 `fontdb` 加载大型 TTC。
+
+### Android 真机结果（Xiaomi 14 Pro `23116PN5BC`，Android 16 / SDK 36，1370×931 px @ 3.5x，120Hz）
+
+与 iOS 跑同一份 Rust `bamboo-mobile-spike`（Android 走 `cosmic-text` + `swash`，并在 `bamboo-slip/src/text/colrv1.rs` 中复用依赖树已有 `skrifa 0.40` 补齐了 COLRv1 矢量彩色栅格化，同时在 `fonts/android.rs` 补了 `NotoColorEmojiFlags.ttf`）：
+
+| 项目 | 实测结果 | 说明 |
+| --- | --- | --- |
+| 简体中文 / 拉丁 / 日文 / 标点 | 全通过（`Roboto` / `Noto Sans CJK SC`） | `NotoSansCJK-Regular.ttc`（CFF2）正常渲染 |
+| **彩色 Emoji（`😄👋❤️🔥🎉🇨🇳🐼🚀`）** | **✅ 全通过（`😄👋🇨🇳` 9,620 px，真机截屏核验）** | 未补 COLRv1 前仅 984 px（空白 + `Roboto` 缺字框）；补上 `skrifa` COLRv1 栅格化 + `NotoColorEmojiFlags.ttf` 后，渐变、多层合成与国旗均由 `bamboo-slip` 原生直出，**零新增第三方 crate** |
+| 字体库冷 / 热启动 | 冷 81.5 ms / 热 **8.1 ms** | — |
+| 整键盘全帧重绘（60 帧） | p50 **5.03** / p90 **7.57** / max **9.95 ms** | 偶发超 120Hz（8.33 ms）预算，证明不能每帧全重绘 |
+| **单键脏矩形重绘**（120 帧，均脏区 5.7%） | p50 **0.31** / p90 **0.68** / max **1.04 ms** | 比全重绘快 **16 倍** |
+| **双指多点 + 滑行脏矩形**（60 帧，均脏区 51.4%） | p50 **1.70** / p90 **1.88** / max **1.95 ms** | 稳压 120Hz |
+| **JNI + Bitmap 上传**（60 帧） | 整图（5.1 MB）：p50 **0.30** / p90 **0.41 ms**；**脏区贴片（6%）**：p50 **0.10** / p90 **0.11 ms** | **单键端到端（Rust 渲染 + 局部上传）总计仅 0.41 ms（p90 0.79 ms）** |
+| 20 个未缓存中文/Emoji 候选冷栅格 | **28.47 ms**（含 6 个全新 COLRv1 表情，约 1.2 ms/个；缓存命中后 0 ms） | 此前无 COLRv1 时为 20.8 ms |
+| 内存 | NativeHeap **43.9 → 44.5 MB**（压测 +0.6 MB），PSS **172.5 → 191.2 MB** | Android 无 48 MB 扩展红线 |
+
+### 双端 Spike 综合结论与下一步闸门
+
+（正式架构边界、iOS 内存预算与四阶段搬迁路线已沉淀至 [mobile-ui.md](mobile-ui.md)。）
+
+1. **渲染性能与字体/Emoji 双端全部验通**：
+   - 两台 120Hz 旗舰真机上，**底图缓存 + 零拷贝脏矩形局部重绘**把单键端到端刷新压到 **0.2–0.8 ms**，双指滑行 **1.1–1.9 ms**。
+   - **iOS（及 macOS 26+）**：通过 **Apple CoreText 栅格后端** 一次性解决 `hvgl` 苹方与 `emjc` Emoji。
+   - **Android（及 Windows/Linux）**：通过 **`bamboo-slip` 内置 `skrifa` COLRv1 栅格化 + `NotoColorEmojiFlags.ttf`** 根治 Android 13–16+ 彩色 Emoji，不再需要 Kotlin 外壳补洞。
+2. **iOS 正式拍板前的最后一个闸门（联合内存实测）**：本次 iOS 仅测了纯 UI（宿主 App `24.2 → 31.5 MB`，其中三份 3x 全尺寸 RGBA 位图占 ~12.6 MB），**尚未接入 `qingjian-core` + 词库 `.qj` + 语言模型 `.qjm`**。全线立项前必须在真实 `BambooSpikeKeyboard.appex` 扩展里把 **瘦身后的 UI（目标压到 10–15 MB）+ 真实引擎/mmap 词库与模型** 装在一起，确认连续打字时 `phys_footprint` 稳压在 48–60 MB 红线以下。
 
 ## 不做的事
 

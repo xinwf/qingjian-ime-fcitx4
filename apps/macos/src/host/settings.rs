@@ -233,7 +233,11 @@ impl Host {
             (Setting::Font, SettingValue::Text(text)) => {
                 let font = text.trim();
                 let font = if font == DEFAULT_FONT_LABEL { "" } else { font };
-                self.settings.set_value("general", "font", font);
+                let theme_id = config.general.theme_id().to_owned();
+                if !config.general.font.trim().is_empty() {
+                    self.settings.set_value("general", "font", "");
+                }
+                self.settings.set_value("theme_fonts", &theme_id, font);
             }
             (Setting::Layout, SettingValue::Index(index)) => {
                 if let Some(layout) = LayoutMode::ALL.get(index) {
@@ -250,6 +254,8 @@ impl Host {
                 self.settings.set_value("general", "candidate_font_size", 0);
                 self.settings
                     .set_value("general", "annotation_font_size", 0);
+                self.settings
+                    .set_value("general", "candidate_font_weight", 0);
             }
             (Setting::Animations, SettingValue::Bool(on)) => {
                 self.settings.set_bool("general", "animations", on);

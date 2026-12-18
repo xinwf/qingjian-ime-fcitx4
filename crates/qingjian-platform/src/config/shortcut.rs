@@ -6,6 +6,7 @@ use super::commit_key::{CommitKey, CommitKeys};
 use super::highlight_keys::HighlightKeys;
 use super::key_combo::KeyCombo;
 use super::modifiers::Modifiers;
+use super::quick_select::QuickSelectKeys;
 use super::switch_key::SwitchKeys;
 
 /// 配置文件 `[shortcut]` 分节：前缀模式键（Core 的 [`ModeKeys`]）加壳层的修饰键组合。
@@ -50,6 +51,10 @@ pub struct ShortcutConfig {
     /// 没在打字时打开符号面板的翻译组（缺省 Ctrl+Alt+Y，macOS 是 ⌃⌥Y；需要云服务开着）。
     pub translate_panel: KeyCombo,
 
+    /// 组句中按这个键，朗读当前高亮的候选；缺省不绑定，要在设置里或配置里显式指定才生效，空串关闭。
+    #[serde(with = "super::optional_key_combo")]
+    pub pronounce: Option<KeyCombo>,
+
     /// 呼出剪贴板面板（实验功能，Windows 用），见 [`super::ClipboardConfig`]。
     pub clipboard: KeyCombo,
 
@@ -63,16 +68,37 @@ pub struct ShortcutConfig {
     #[serde(with = "super::optional_key_combo")]
     pub single_chars: Option<KeyCombo>,
 
-    /// 组句中按词跳（Windows 用）：首选整句的第一个词先定下来，候选换成从下一个词起的，改长句中间的词不用挪光标。
+    /// 组句中按词跳（macOS、Windows 用）：首选整句的第一个词先定下来，候选换成从下一个词起的，改长句中间的词不用挪光标。
     /// 空串禁用。只在组句时拿走这个组合（缺省 Ctrl + V，没在打字时照常粘贴）。
     #[serde(with = "super::optional_key_combo")]
     pub next_word: Option<KeyCombo>,
+
+    /// 组句中按 `Ctrl + 字母`（macOS 为 `⌃ + 字母`）将光标跳到对应首字母的音节前（macOS、Windows 用）。
+    /// 缺省开；已启用的显式组合键（单字模式、按词跳、Emacs 候选键等）优先；未匹配到音节时交还应用。
+    pub syllable_jump: bool,
+
+    /// 以词定字（Windows 用）：组句中按下取高亮候选的第一个字，带 Shift 取最后一个字。
+    /// 缺省关（空串）：这是要额外记的组合键，不给用户硬塞。不能与翻页键撞。
+    #[serde(with = "super::optional_key_combo")]
+    pub pick_char: Option<KeyCombo>,
 
     /// 组句时上屏高亮候选的键（Windows、Linux 用），缺省不带 Shift 的空格。详见 [`CommitKey`]。
     pub commit_candidate: CommitKey,
 
     /// 组句时原样上屏敲的字母的键（Windows、Linux 用），缺省不带 Shift 的回车。
     pub commit_raw: CommitKey,
+
+    /// 组句时直接上屏当前页第 2 个候选的符号键（如 `;`），空串关闭（缺省）。
+    #[serde(with = "super::quick_select::serde_key")]
+    pub select_second: Option<char>,
+
+    /// 组句时直接上屏当前页第 3 个候选的符号键（如 `'`），空串关闭（缺省）。
+    #[serde(with = "super::quick_select::serde_key")]
+    pub select_third: Option<char>,
+
+    /// 组句时手动插入拼音音节分隔符的符号键（如 `'` 拆 `xi'an`），空串关闭；缺省 `'`。
+    #[serde(with = "super::quick_select::serde_key")]
+    pub separator: Option<char>,
 }
 
 impl Default for ShortcutConfig {
@@ -106,17 +132,31 @@ impl Default for ShortcutConfig {
             translate_selection,
             predict: KeyCombo::PREDICT_DEFAULT,
             translate_panel: KeyCombo::TRANSLATE_PANEL_DEFAULT,
+            pronounce: None,
             clipboard: KeyCombo::CLIPBOARD_DEFAULT,
             toggle_traditional: None,
             single_chars: Some(KeyCombo::SINGLE_CHARS_DEFAULT),
             next_word: Some(KeyCombo::NEXT_WORD_DEFAULT),
+            syllable_jump: true,
+            pick_char: None,
             commit_candidate: CommitKey::SPACE,
             commit_raw: CommitKey::ENTER,
+            select_second: None,
+            select_third: None,
+            separator: Some(Self::SEPARATOR_DEFAULT),
         }
     }
 }
 
 impl ShortcutConfig {
+    /// 手动分词键缺省字符（`'`）。
+    pub const SEPARATOR_DEFAULT: char = '\'';
+
+    /// 组句时手动插入音节分隔符的符号键；`None` 表示关闭手动分词键。
+    pub fn separator_key(&self) -> Option<char> {
+        self.separator
+    }
+
     /// 两个上屏键；配成同一个键时退回缺省，不做一半（读手改的配置用，设置程序录的时候就不让撞）。
     pub fn commit_keys(&self) -> CommitKeys {
         if self.commit_candidate == self.commit_raw {
@@ -125,6 +165,18 @@ impl ShortcutConfig {
             CommitKeys {
                 candidate: self.commit_candidate,
                 raw: self.commit_raw,
+            }
+        }
+    }
+
+    /// 组句时快速选第 2 / 第 3 个候选的符号键；两项配成同一个键时一并失效，避免歧义。
+    pub fn quick_select_keys(&self) -> QuickSelectKeys {
+        if self.select_second.is_some() && self.select_second == self.select_third {
+            QuickSelectKeys::default()
+        } else {
+            QuickSelectKeys {
+                second: self.select_second,
+                third: self.select_third,
             }
         }
     }
@@ -224,6 +276,7 @@ mod tests {
     fn next_word_shortcut_defaults_to_ctrl_v_and_can_be_disabled() {
         let default: ShortcutConfig = toml::from_str("").unwrap();
         assert_eq!(default.next_word, Some(KeyCombo::NEXT_WORD_DEFAULT));
+        assert!(default.syllable_jump);
         for text in ["", "ctrl+v", "ctrl+shift+j"] {
             let config: ShortcutConfig = toml::from_str(&format!("next_word = {text:?}")).unwrap();
             let restored: ShortcutConfig =
@@ -231,6 +284,10 @@ mod tests {
             assert_eq!(restored.next_word, config.next_word);
             assert_eq!(config.next_word.is_none(), text.is_empty());
         }
+        let off: ShortcutConfig = toml::from_str("syllable_jump = false").unwrap();
+        assert!(!off.syllable_jump);
+        let restored: ShortcutConfig = toml::from_str(&toml::to_string(&off).unwrap()).unwrap();
+        assert!(!restored.syllable_jump);
     }
 
     #[test]
@@ -288,5 +345,56 @@ mod tests {
         // 老配置没有这一项，行为保持以前：↑ / ↓ 移高亮
         let missing: ShortcutConfig = toml::from_str("").unwrap();
         assert_eq!(missing.highlight_keys, HighlightKeys::UpDown);
+    }
+
+    #[test]
+    fn quick_select_keys_default_off_round_trip_and_reject_conflicts() {
+        let default: ShortcutConfig = toml::from_str("").unwrap();
+        assert_eq!(default.select_second, None);
+        assert_eq!(default.select_third, None);
+        assert_eq!(default.quick_select_keys(), QuickSelectKeys::default());
+
+        let config: ShortcutConfig =
+            toml::from_str("select_second = \";\"\nselect_third = \"'\"\n").unwrap();
+        let keys = config.quick_select_keys();
+        assert_eq!(keys.slot(';'), Some(2));
+        assert_eq!(keys.slot('\''), Some(3));
+        assert_eq!(keys.offset(';'), Some(1));
+        assert_eq!(keys.offset('\''), Some(2));
+        assert_eq!(keys.slot(','), None);
+        let restored: ShortcutConfig = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
+        assert_eq!(restored.select_second, Some(';'));
+        assert_eq!(restored.select_third, Some('\''));
+
+        let clash: ShortcutConfig =
+            toml::from_str("select_second = \";\"\nselect_third = \";\"\n").unwrap();
+        assert_eq!(clash.quick_select_keys(), QuickSelectKeys::default());
+
+        for bad in [
+            "select_second = \"a\"",
+            "select_second = \"2\"",
+            "select_third = \";'\"",
+            "separator = \"a\"",
+            "separator = \"''\"",
+        ] {
+            assert!(toml::from_str::<ShortcutConfig>(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn separator_key_defaults_to_apostrophe_and_supports_custom_or_off() {
+        let default: ShortcutConfig = toml::from_str("").unwrap();
+        assert_eq!(default.separator, Some(ShortcutConfig::SEPARATOR_DEFAULT));
+        assert_eq!(default.separator_key(), Some('\''));
+
+        let custom: ShortcutConfig = toml::from_str("separator = \"\\\\\"\n").unwrap();
+        assert_eq!(custom.separator_key(), Some('\\'));
+        let restored: ShortcutConfig = toml::from_str(&toml::to_string(&custom).unwrap()).unwrap();
+        assert_eq!(restored.separator_key(), Some('\\'));
+
+        let off: ShortcutConfig = toml::from_str("separator = \"\"\n").unwrap();
+        assert_eq!(off.separator_key(), None);
+        let restored_off: ShortcutConfig = toml::from_str(&toml::to_string(&off).unwrap()).unwrap();
+        assert_eq!(restored_off.separator_key(), None);
     }
 }

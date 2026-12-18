@@ -45,16 +45,36 @@ impl Session {
         frame
     }
 
+    /// 删掉组句里光标前的一个音节（拖删「中文逐字」开着时的一步）：全拼按最优切分，
+    /// 双拼两键一音节，注音、九宫格各按自己的切法；没在组句或已经删空时不动。
+    pub fn delete_syllable(&mut self) -> Frame {
+        if let Some(kana) = &mut self.kana {
+            kana.backspace();
+            return self.refresh(String::new());
+        }
+        // 同退格：光标被点到组句开头时从末尾删（屏幕键盘没有方向键挪回去，不能卡住）
+        if self.engine.composition().cursor() == 0 {
+            self.engine.move_cursor_end();
+        }
+        self.engine.delete_syllable_backward();
+        self.refresh(String::new())
+    }
+
     pub fn push(&mut self, c: char) -> Frame {
         if let Some(kana) = &mut self.kana {
             kana.push(c);
             return self.refresh(String::new());
         }
+        if self.engine.code_clears_empty(c) {
+            self.engine.clear();
+        }
         self.engine.push(c);
         self.refresh(String::new())
     }
 
-    pub fn backspace(&mut self) -> Frame {
+    /// `repeat` 是这一记是不是长按重发的：组句删空之后，重发的那几记要停在输入法里
+    /// （issue #932），手一下一下点的照删。
+    pub fn backspace(&mut self, repeat: bool) -> Frame {
         if let Some(kana) = &mut self.kana {
             kana.backspace();
             return self.refresh(String::new());
@@ -63,7 +83,7 @@ impl Session {
         if self.engine.composition().cursor() == 0 {
             self.engine.move_cursor_end();
         }
-        self.engine.backspace();
+        self.engine.backspace(repeat);
         self.refresh(String::new())
     }
 
@@ -123,20 +143,13 @@ impl Session {
         self.refresh(commit)
     }
 
-    /// 删掉第 `index` 个候选：用户词整删，词库词清学习记录；结果写进帧的 `notice`。
+    /// 删掉第 `index` 个候选：用户词整删，词库词与整句清学习记录；结果写进帧的 `notice`。
     pub fn forget(&mut self, index: usize) -> Frame {
         let Some(candidate) = self.candidates.items.get(index).cloned() else {
             return self.refresh(String::new());
         };
         let forgotten = self.engine.forget(&candidate);
-        let text = &candidate.text;
-        let notice = if forgotten.user_word {
-            format!("已删除用户词「{text}」")
-        } else if forgotten.learning {
-            format!("已忘掉对「{text}」的学习记录")
-        } else {
-            format!("「{text}」是词库里的词，没什么可删")
-        };
+        let notice = forgotten.describe(&candidate.text);
         let mut frame = self.refresh(String::new());
         frame.notice = notice;
         frame
@@ -195,13 +208,16 @@ impl Session {
         frame
     }
 
-    /// 候选条上放着上屏名字后的电话邮箱、或清空后的「撤销」：删除键、重输键先只收起它们，不动输入框里的字。
+    /// 候选条上放着上屏名字后的电话邮箱、上屏后的联想词、或清空后的「撤销」：删除键、重输键先只收起它们，不动输入框里的字。
     pub fn has_offer(&self) -> bool {
-        self.after_contact.is_some() || self.cleared.is_some()
+        self.after_contact.is_some() || self.after_commit.is_some() || self.cleared.is_some()
     }
 
     fn offer_undo(&mut self, text: String, frame: &mut Frame) {
-        frame.candidates.push(FrameCandidate::plain(UNDO_LABEL));
+        // 「撤销」放第一个：清空/拖删之后最想点的就是它，排在候选末尾要点好几次才够得着
+        frame
+            .candidates
+            .insert(0, FrameCandidate::plain(UNDO_LABEL));
         self.completions.push((0, text.clone()));
         self.cleared = Some(text);
     }

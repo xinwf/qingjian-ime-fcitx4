@@ -5,12 +5,23 @@ use std::time::{Instant, SystemTime};
 
 use qingjian_core::Language;
 use qingjian_dictionary::Dictionary;
-use qingjian_platform::{DictionariesConfig, LocalModelConfig, UserDirs, extra_dictionaries};
+use qingjian_platform::code_tables::AuxCodeSources;
+use qingjian_platform::{
+    Config, DictionariesConfig, LocalModelConfig, ModelFilesStamp, UserDirs, code_schemes,
+    extra_dictionaries, model_dir_stamp,
+};
 use qingjian_predict::PredictConfig;
 use qingjian_translate::DOWNLOADED_DIR;
 
 /// 热加载状态。
+#[derive(Clone)]
 pub(crate) struct ConfigReload {
+    /// 上次成功应用的配置；方案文件单独变化时沿用，不读取尚未写完的配置。
+    pub(super) applied_config: Config,
+
+    /// 方案描述、码表和导入形码词库的路径、修改时间与长度。
+    pub(super) scheme_files: Vec<(PathBuf, Option<SystemTime>, u64)>,
+
     /// `config.toml` 路径。
     pub(super) config_path: PathBuf,
 
@@ -41,6 +52,9 @@ pub(crate) struct ConfigReload {
     /// 已应用的 `[model]`。
     pub(super) applied_model: LocalModelConfig,
 
+    /// 上次看到的本地模型目录文件快照：原地更新模型文件时触发热重载。
+    pub(super) model_files: ModelFilesStamp,
+
     /// 已应用的学习语言（`None` 为关）。
     pub(super) applied_language: Option<Language>,
 }
@@ -55,18 +69,59 @@ impl ConfigReload {
             .collect()
     }
 
+    pub(super) fn scheme_snapshot(&self) -> Vec<(PathBuf, Option<SystemTime>, u64)> {
+        let mut files = Vec::new();
+        for directory in [self.user.custom(), self.root.join("data/generated")] {
+            files.extend(
+                AuxCodeSources {
+                    user_dir: Some(directory),
+                    ..Default::default()
+                }
+                .snapshot(),
+            );
+        }
+        files.extend(code_schemes::words_snapshot(&code_schemes::user_words_dir(
+            &self.user.custom(),
+        )));
+        let legacy = self.user.custom().join("wubi/wubi86.tsv");
+        if let Ok(metadata) = std::fs::metadata(&legacy) {
+            files.push((legacy, metadata.modified().ok(), metadata.len()));
+        }
+        if let Some(id) = self.applied_config.general.code()
+            && let Some(entry) = code_schemes::find(
+                &id,
+                Some(&self.user.custom()),
+                Some(&self.root.join("data/generated/schemes")),
+            )
+            && let Ok(metadata) = std::fs::metadata(&entry.table)
+        {
+            files.push((entry.table, metadata.modified().ok(), metadata.len()));
+        }
+        files.sort();
+        files.dedup();
+        files
+    }
+
     /// `downloads/glossaries/` 的逐文件快照。
     pub(super) fn glossary_snapshot(&self) -> Vec<(PathBuf, Option<SystemTime>, u64)> {
         extra_dictionaries::snapshot(&self.user.downloads().join(DOWNLOADED_DIR))
     }
 
+    /// 本地模型路径与目录文件快照。
+    pub(super) fn model_snapshot(&self) -> (Option<PathBuf>, ModelFilesStamp) {
+        let path = crate::dispatch::find_model(Some(&self.user.models()), &self.root);
+        let stamp = path.as_deref().map(model_dir_stamp).unwrap_or_default();
+        (path, stamp)
+    }
+
     /// 按已应用的 `[dictionaries]` 装配附加词库，目录与启动装配同款。
     pub(super) fn load_dictionaries(&self) -> Vec<Dictionary> {
-        let user_dicts = self.user.extra_dict_dirs();
-        let user_dicts: Vec<&std::path::Path> = user_dicts.iter().map(PathBuf::as_path).collect();
+        let custom_dir = self.user.custom_dicts();
+        let download_dir = self.user.downloaded_dicts();
         let dictionaries = extra_dictionaries::load(
             Some(&self.root.join("data/generated/dicts")),
-            &user_dicts,
+            &[custom_dir.as_path()],
+            &[download_dir.as_path()],
             &self.applied_dictionaries,
         );
         tracing::info!(count = dictionaries.len(), "附加词库已热重装");

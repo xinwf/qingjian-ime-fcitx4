@@ -39,7 +39,7 @@ The right side of each row shows the current setting, such as the input method o
 
 - **中文输入方案 (Chinese input method)**: pinyin 26-key, 9-key, double pinyin, Wubi or Zhuyin; tap a tile to switch. With double pinyin you can choose the scheme and turn off the small initials and finals on the keys; with Wubi you can mix in pinyin. English always uses the full keyboard.
 - **拼音 (Pinyin)**:
-  - Fuzzy pinyin: z = zh, c = ch, s = sh, n = l, f = h, l = r, an = ang, en = eng and in = ing are available; see [Pinyin schemes and fuzzy pinyin](../input/fuzzy-and-shuangpin.md#Fuzzy-pinyin). Not yet supported on the 9-key keypad.
+  - Fuzzy pinyin: z = zh, c = ch, s = sh, n = l, f = h, l = r, an = ang, en = eng, in = ing and eng = ong are available; see [Pinyin schemes and fuzzy pinyin](../input/fuzzy-and-shuangpin.md#Fuzzy-pinyin). Not yet supported on the 9-key keypad; custom rules are desktop-only for now.
   - Spelling correction: when you mistype pinyin, corrected candidates are offered; when what you typed still reads as valid pinyin, corrections only come later as alternatives. On by default; it's the same setting as 输入 → 纠错 (Input → Correction) on desktop.
   - Keep partial picks until done: on by default; when off, each pick is committed immediately.
   - 上屏后联想 (Suggest the next word): after you pick a word, the candidate bar offers words likely to follow it, committed with a tap; on by default.
@@ -79,7 +79,7 @@ The preview at the top of the page shows the current theme, light/dark mode and 
 - Topic dictionaries: law, medicine, place names, idioms, famous lines of poetry, IT and computing, finance, food, animals, cars, historical figures. They ship with the app and can be turned on one by one. Idioms are on by default.
 - Importing dictionaries: tap 导入词库 (Import dictionary) and choose files in the system file picker; you can select several. The format is the same as pinyin dictionaries on desktop, see [Dictionaries](../personalize/dictionaries.md#Importing-your-own-dictionaries). The name and entry count are shown after importing.
 - Imported dictionaries can be turned on or off individually; after 删除 (Delete) they need to be imported again. Turning on, importing and deleting take effect immediately on the keyboard in use.
-- 通讯录 (Contacts): off by default; when you turn it on, the system asks whether Qingjian may read your contacts. Names of 2–6 Chinese characters can then be typed and appear on the first page with a person icon; 上屏名字后给出电话、邮箱 (Offer phone and email after a name) can be turned off separately. Names and numbers are used only on your phone; see [Privacy](../help/privacy.md#Contacts-on-Android).
+- 通讯录 (Contacts): off by default; when you turn it on, the system asks whether Qingjian may read your contacts. Names of 2–6 Chinese characters can then be typed and appear on the first page with a person icon; single-character names (妈, 爸) aren't moved forward, but get the same icon wherever they appear among the candidates; 上屏名字后给出电话、邮箱 (Offer phone and email after a name) can be turned off separately. Names and numbers are used only on your phone; see [Privacy](../help/privacy.md#Contacts-on-Android).
 
 ## Exporting and clearing
 
@@ -87,3 +87,4 @@ The preview at the top of the page shows the current theme, light/dark mode and 
 
 - Export data: saves learned words, the vocabulary book, typing statistics and saved phrases as a zip file; choose where to save it in the system's save screen. Clipboard history and imported dictionaries aren't included.
 - Clear learning data: choose to clear typing habits (words you pick often, words you created, English words, your personal word order), the vocabulary book (all languages), or both; it takes effect immediately after confirming and can't be undone. Typing statistics, saved phrases, the clipboard, dictionaries and settings aren't affected.
+- 新版键盘引擎 (New keyboard engine): on by default; Qingjian draws the whole keyboard itself. If a particular phone shows garbled drawing or unresponsive keys, turn it off to go back to the old keyboard; both have the same features.

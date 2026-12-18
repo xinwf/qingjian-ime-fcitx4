@@ -143,9 +143,26 @@ fn export_logs(config: &Path) -> Result<PathBuf, String> {
     if files.is_empty() {
         return Err(tr("action.no_logs").to_owned());
     }
-    let staging = std::env::temp_dir().join("qingjian-export");
+    // 共享临时目录里的固定名会被别人抢先建成目录或符号链接，把我们写的东西导到他那儿去；
+    // 每次换一个唯一名字，用完就删。
+    let staging = std::env::temp_dir().join(format!(
+        "qingjian-export-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_nanos())
+            .unwrap_or_default()
+    ));
     std::fs::create_dir_all(&staging)
         .map_err(|error| tr_args("action.cant_copy_config", &[("error", &error)]))?;
+    // 无论打包成功还是中途出错，离开本函数时统一清掉临时目录。
+    struct StagingGuard(PathBuf);
+    impl Drop for StagingGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _guard = StagingGuard(staging.clone());
     if let Ok(text) = std::fs::read_to_string(config) {
         let copy = staging.join("config.toml");
         std::fs::write(&copy, redact_secrets(&text))
@@ -206,7 +223,7 @@ fn desktop() -> Option<PathBuf> {
 }
 
 fn today() -> String {
-    jiff::Zoned::now().strftime("%Y-%m-%d").to_string()
+    jiff::ZonedDateTime::now().strftime("%Y-%m-%d").to_string()
 }
 
 /// 剪贴板程序：Windows 与设置程序同目录；macOS 是输入法包里另一个 .app，与设置程序的 .app 同在 `Contents/Applications/`。

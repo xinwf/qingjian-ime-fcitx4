@@ -56,6 +56,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             .collect(),
         language_model: LanguageModelFiles::find(&root.join("data/generated")),
         bundled_dicts_dir: Some(root.join("data/generated/dicts")),
+        bundled_reigns: paths::generated(&root, "reigns.tsv"),
         dictionaries: config.dictionaries.clone(),
         user: Some(user.clone()),
         input_log: config.general.input_log,
@@ -69,18 +70,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             assembly::assemble(&spec)?
         }
     };
-    engine.set_fuzzy(config.fuzzy);
-    engine.set_shuangpin(config.general.shuangpin());
+    engine.set_fuzzy(config.fuzzy.clone());
     engine.set_shuangpin_raw_preedit(config.general.shuangpin_raw_preedit);
     engine.set_shuangpin_full_pinyin(config.general.shuangpin_full_pinyin);
     engine.set_hold_selections(config.general.hold_selections);
     engine.set_context_memory(config.model.context_memory_seconds);
-    engine.set_zhuyin_mode(config.general.is_zhuyin());
     engine.set_shift_letter_compose(config.general.shift_letter.compose());
     engine.set_learning(config.general.learning);
     engine.set_auto_phrase(config.auto_phrase.enabled, config.auto_phrase.max_chars);
     engine.set_chinese_first(config.general.chinese_first);
     engine.set_spelling_correction(config.general.spelling_correction);
+    engine.set_zero_initial_abbreviation(config.general.zero_initial_abbreviation);
     engine.set_emoji_limit(usize::from(config.general.emoji.get()));
     engine.set_kaomoji_limit(usize::from(config.general.kaomoji.get()));
     engine.set_symbol_limit(usize::from(config.general.symbols.get()));

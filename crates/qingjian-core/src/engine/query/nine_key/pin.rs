@@ -12,13 +12,15 @@ impl Engine {
     pub fn pin_nine_key(&mut self, alternative: &str) -> bool {
         let text = self.composition.scope().to_owned();
         let rest = self.composition.rest().to_owned();
-        let (shapes, _) = nine_key::segment(&text);
+        let table = self.nine_key_table();
+        let (shapes, _) = nine_key::segment_with_table(&text, table);
         let Some((_, position)) = shapes.first().and_then(|shape| shape.first_open()) else {
             return false;
         };
         let start = position.start;
         if !position.alternatives.iter().any(|a| a == alternative)
-            && !nine_key::spellings_from(&text, start)
+            && !table
+                .spellings_from(&text, start)
                 .iter()
                 .any(|a| a == alternative)
         {
@@ -53,7 +55,12 @@ impl Engine {
     pub(in crate::engine) fn unpin_nine_key(&mut self) -> bool {
         let text = self.composition.text();
         let cursor = self.composition.cursor();
-        if !self.nine_key || cursor == 0 {
+        if !self.nine_key
+            || self.english_mode
+            || self.question_mode()
+            || self.expression_mode()
+            || cursor == 0
+        {
             return false;
         }
         let (before, after) = text.split_at(cursor);
@@ -66,9 +73,9 @@ impl Engine {
             return false;
         }
         let spelling = last.to_owned();
-        let digits: String = last.chars().filter_map(nine_key::digit_of).collect();
+        let digits = self.keypad.codes(last);
         let after = match after.strip_prefix('\'') {
-            Some(keys) if keys.bytes().next().is_some_and(|b| b.is_ascii_digit()) => keys,
+            Some(keys) if keys.chars().next().is_some_and(|c| self.keypad.is_code(c)) => keys,
             _ => after,
         };
         let cursor = start + digits.len();

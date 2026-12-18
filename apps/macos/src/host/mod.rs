@@ -31,14 +31,14 @@ use qingjian_core::{
 };
 use qingjian_dictionary::{Dictionary, WordList};
 use qingjian_learning::{FrequencyLearner, InputLog, PanelUsage, UsageStats, VocabularyBook};
-use qingjian_lm::BigramModel;
+use qingjian_lm::LanguageModelFiles;
 use qingjian_platform::extra_dictionaries;
 use qingjian_platform::logs::CompositionTrace;
 use qingjian_platform::{
     Appearance, AppsConfig, AuxCodeConfig, CandidateRenderer, DEFAULT_ENGLISH_CANDIDATES_ON,
     DictionariesConfig, GeneralConfig, HighlightKeys, KeyCombo, KeyHintMode, LEARNING_LANGUAGE_OFF,
     LayoutMode, LocalModelConfig, LogLevel, Modifiers, PAGE_KEY_OPTIONS, PageKeys, PreeditMode,
-    Scheme, ShortcutConfig, UpdateChannel,
+    QuickSelectKeys, Scheme, ShortcutConfig, UpdateChannel,
 };
 use qingjian_predict::{
     API_USAGE_FILE, CloudGlossFiller, CloudPredictor, ConnectionTest, PredictConfig, PredictError,
@@ -59,7 +59,7 @@ use config::{ConfigWatch, TextReplacement};
 pub use dictionaries::DictionaryInfo;
 pub use init::init;
 use mode::{ModeOsd, ModeSwitch};
-use model::RescoreMonitor;
+use model::{PowerObserver, RescoreMonitor};
 pub use presenting::TranslationJob;
 use presenting::{CandidateTranslation, KeyHintState, Notice};
 pub use session::Session;
@@ -125,6 +125,9 @@ pub struct Host {
     /// 辅码码表是按哪份 `[aux_code]` 装的；还没装过为 `None`。
     applied_aux_code: Option<AuxCodeConfig>,
 
+    /// 上次套用的成对符号开关（中/日, 英文）；用于只在开启且未获系统权限时申请一次权限。
+    applied_pair_punctuation: Option<(bool, bool)>,
+
     /// 上次装码表时用户 `codes/` 与 `schemes/` 的文件快照：设置程序导入或改了方案，下一次看配置时就重装。
     aux_files: Vec<(PathBuf, Option<std::time::SystemTime>, u64)>,
 
@@ -155,7 +158,7 @@ pub struct Host {
     /// 见 [`BundleInfo::build`]。
     build: String,
 
-    /// 每页候选数（配置 `[general] page_size`，已夹到 1–9）。
+    /// 每页候选数（配置 `[general] page_size`，已夹到 1–10）。
     pub page_size: usize,
 
     /// 候选窗口第一页末尾留给云端词的格数（配置 `[predict] slots`）。
@@ -194,6 +197,18 @@ pub struct Host {
     /// 打开符号面板翻译组的组合键（`[shortcut] translate_panel`），缺省 ⌃⌥Y。
     pub translate_panel_keys: KeyCombo,
 
+    /// 组句中按词跳的组合键（`[shortcut] next_word`），缺省 ⌃V，空串关闭。
+    pub next_word_keys: Option<KeyCombo>,
+
+    /// 组句中按 `⌃ + 字母` 跳到对应首字母音节前（`[shortcut] syllable_jump`），缺省开。
+    pub syllable_jump: bool,
+
+    /// 组句时直接上屏当前页第 2 / 第 3 个候选的符号键（`[shortcut] select_second` / `select_third`）。
+    pub quick_select: QuickSelectKeys,
+
+    /// 组句时手动插入音节分隔符的符号键（`[shortcut] separator`，缺省 `'`）。
+    pub separator_key: Option<char>,
+
     /// 在飞的按需联想请求序号：结果到了排在第一页最前面，自动联想的照旧补在末尾。
     manual_prediction: Option<u64>,
 
@@ -224,8 +239,14 @@ pub struct Host {
     /// 英文候选的 reading 是音标、用淡色画（配置 `[general] show_english_pronunciation`）。
     pub show_english_pronunciation: bool,
 
+    /// 长候选（4 字及以上）里与首选不一样的字用主题差异色标出（配置 `[general] candidate_diff_highlight`）。
+    pub candidate_diff_highlight: bool,
+
     /// 候选窗口竖排 / 横排（配置 `[general] layout`）。
     pub layout: LayoutMode,
+
+    /// 竖排窗口在光标上方时倒着排（配置 `[general] vertical_reverse_above`）。
+    pub reverse_above: bool,
 
     /// 横排时上下键展开成矩阵的开关（配置 `[general] horizontal_grid`，缺省关）。
     pub horizontal_grid: bool,
@@ -266,6 +287,15 @@ pub struct Host {
 
     /// 上次套用的 `[model]`，变了才重载 / 卸载。
     applied_model: Option<LocalModelConfig>,
+
+    /// 当前启用模型的目录文件快照：原地更新或补齐模型文件时自动热重载。
+    applied_model_stamp: qingjian_platform::ModelFilesStamp,
+
+    /// 上次按自动档解析并应用的知意实际档位：变化时才记日志，避免重复刷屏。
+    last_resolved_tier: Option<qingjian_core::ChoiceTier>,
+
+    /// 系统供电与低电量模式变化监听；随进程存活。
+    _power_observer: PowerObserver,
 
     /// 检查更新；拿不到数据目录时没有。
     updates: Option<qingjian_update::Checker>,

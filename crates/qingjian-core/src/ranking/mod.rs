@@ -75,9 +75,17 @@ pub const USER_WORDS_BEFORE_SINGLES: usize = 5;
 /// 光靠扣分 `zi` 开 z-zh 首选会是 只 而不是 子；不排在这里则沉到原样读音的几百个生僻字之后。
 pub const SINGLE_CHARS_BEFORE_FUZZY: usize = 9;
 
-/// 用户选择次数换算成得分加成，词级排序与整句路径共用，见 [`WEIGHT_BONUS`]。
+/// 用户选择次数换算成得分加成，词级排序用，见 [`WEIGHT_BONUS`]。
 pub fn weight_bonus(count: u32) -> f64 {
     WEIGHT_BONUS * (1.0 + f64::from(count.min(WEIGHT_CAP))).ln()
+}
+
+/// 整句路径里每个词节点的用户选择加成：按词覆盖的音节数缩放。
+/// 整句 Viterbi 按词节点累加得分，若不按音节数缩放，拆成多个高频单字的路径会叠加多份
+/// [`weight_bonus`] 压过同样高频的多字整词（`weixin` 出 为新、`huancun` 出 换寸）；
+/// 按音节数缩放后，相同音节长度的整词路径与拆字路径加成上限一致，且单字仍保留原加成对抗冷门未选词。
+pub fn path_weight_bonus(count: u32, syllables: usize) -> f64 {
+    weight_bonus(count) * (syllables.max(1) as f64)
 }
 
 /// 排序并按词文本去重（同一个词可能被多种切分命中，保留得分最高的一条），最多留 `limit` 条。
@@ -120,11 +128,26 @@ pub fn rank(
 }
 
 /// 模糊音命中的单字等原样读音的头 [`SINGLE_CHARS_BEFORE_FUZZY`] 个单字之后再出，其余顺序不变；选过的（`chosen`）不等。
-fn defer_altered_chars(items: &mut Vec<Scored<'_>>, chosen: impl Fn(&Scored<'_>) -> bool) {
+/// 只对覆盖整段输入（`coverage >= whole`）的单字生效，避免模糊补充音节单字（如 `zuang` → 装）被短前缀单字（`zu` → 组）压到后面。
+fn defer_altered_chars(
+    items: &mut Vec<Scored<'_>>,
+    whole: usize,
+    chosen: impl Fn(&Scored<'_>) -> bool,
+) {
+    // 只有存在原样读音的整段单字时才延后模糊单字，避免 `zuang`/`suang` 这类模糊补充音节单字被低频模糊两字词压后
+    if !items
+        .iter()
+        .any(|i| i.coverage >= whole && !i.altered() && i.hit.text.chars().count() == 1)
+    {
+        return;
+    }
     let mut typed_chars = 0;
     let mut waiting = Vec::new();
     for item in std::mem::take(items) {
-        let single = item.hit.text.chars().count() == 1;
+        if item.coverage < whole && !waiting.is_empty() {
+            items.append(&mut waiting);
+        }
+        let single = item.coverage >= whole && item.hit.text.chars().count() == 1;
         if typed_chars < SINGLE_CHARS_BEFORE_FUZZY && single && item.altered() && !chosen(&item) {
             waiting.push(item);
             continue;
@@ -153,7 +176,8 @@ fn defer_altered_chars(items: &mut Vec<Scored<'_>>, chosen: impl Fn(&Scored<'_>)
 ///
 /// `whole` 是整段输入的字母数；`complete` 是其中完整音节的字母数（末尾没打完的音节不算：`woganj` 是 5），盖住它的词（我敢）
 /// 也算整词；`first` 是最好那种切法首音节的字母数（`daoshih` 是 `dao` 的 3，不是简拼 `d` 的 1）。
-/// 这个输入串下选过的（`chosen`）留在第 1 类里 [`rank`] 给的位置，不算进名额，也不被挤到单字后面。
+/// 这个输入串下选过的词（`chosen`）留在第 1 类里 [`rank`] 给的位置，不算进名额，也不被挤到单字后面；
+/// 多音节输入下首音节单字始终留在第 2 类（`singles` 内已按学习顺序排在前面），不混进词与前缀词之间。
 /// 输入只有一个音节时单字就是整词，顺序与 [`rank`] 一样，只把多出来的猜测排到后面、模糊音命中的单字排到原样读音的
 /// 头 [`SINGLE_CHARS_BEFORE_FUZZY`] 个单字之后（多个音节时模糊音命中的词照得分排，`lihao` 开 n-l 首选仍是 你好）。
 pub fn arrange(
@@ -170,23 +194,24 @@ pub fn arrange(
         .any(|item| !item.split && item.coverage >= whole);
     let several = whole > first;
     if !several {
-        defer_altered_chars(items, &chosen);
+        defer_altered_chars(items, whole, &chosen);
     }
     let single =
         |item: &Scored<'_>| several && item.coverage == first && item.hit.text.chars().count() == 1;
-    // 选过的（第二项为真）照 `rank` 的位置留在整词里：不提到最前面，也不被名额挤到单字后面
+    // 选过的词（第二项为真）照 `rank` 的位置留在整词里：不提到最前面，也不被名额挤到单字后面；
+    // 多音节输入的首音节单字始终归 `singles`，避免曾选过的单字插到前缀词之前（1 拿 2 那就只能 3 哪）
     let mut words = Vec::with_capacity(items.len());
     let mut guesses = Vec::new();
     let mut prefixes = Vec::new();
     let mut singles = Vec::new();
     let mut split = Vec::new();
     for item in items.drain(..) {
-        if chosen(&item) {
+        if single(&item) {
+            singles.push(item);
+        } else if chosen(&item) {
             words.push((item, true));
         } else if item.split && worded {
             split.push(item);
-        } else if single(&item) {
-            singles.push(item);
         } else if item.coverage < whole && item.coverage < complete {
             prefixes.push((item, false));
         } else if item.coverage < whole {

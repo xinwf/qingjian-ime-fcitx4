@@ -5,6 +5,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
+use std::time::Instant;
 
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::UI::TextServices::{
@@ -14,8 +15,8 @@ use windows::core::{Error, Result, implement};
 
 use qingjian_platform::protocol::CaretEdit;
 
-use crate::com::composition::{Shared, apply};
-use crate::com::log::log;
+use crate::com::composition::{Shared, apply, apply_pair_backspace};
+use crate::com::log::{log, slow};
 use crate::com::service::SharedClient;
 
 /// 一次性的读写会话：把本次按键的组句更新写进 `context`。
@@ -38,10 +39,15 @@ pub(crate) struct UpdateSession {
 
     /// 成对符号要做的光标编辑。
     caret: Option<CaretEdit>,
+
+    /// 申请会话的时刻：到回调开始之间是应用让我们等的时间（异步会话由应用决定何时放行）。
+    requested: Instant,
 }
 
 impl ITfEditSession_Impl for UpdateSession_Impl {
     fn DoEditSession(&self, ec: u32) -> Result<()> {
+        slow("edit session wait", self.requested.elapsed());
+        let started = Instant::now();
         // 从框架的 C++ 调进来：panic 不能越过 FFI。
         let result = catch_unwind(AssertUnwindSafe(|| {
             apply(
@@ -54,14 +60,15 @@ impl ITfEditSession_Impl for UpdateSession_Impl {
                 self.caret,
             )
         }));
+        slow("edit session apply", started.elapsed());
         match result {
             Ok(Ok(())) => Ok(()),
             Ok(Err(error)) => {
-                log(&format!("组句更新失败: {error}"));
+                log(&format!("composition update edit session failed: {error}"));
                 Err(error)
             }
             Err(_) => {
-                log("组句更新回调 panic（已兜住）");
+                log("composition update edit session panicked (caught)");
                 Err(Error::from(E_FAIL))
             }
         }
@@ -85,6 +92,49 @@ pub(crate) fn request_update(
         commit,
         preedit,
         caret,
+        requested: Instant::now(),
+    };
+    request(context, client_id, session.into(), TF_ES_READWRITE)
+}
+
+/// 一次性的退格删除会话（供 `OnPreservedKey(GUID_PAIR_BACKSPACE)` 吃下退格后核对双删或回发原生退格）。
+#[implement(ITfEditSession)]
+struct PairBackspaceSession {
+    context: ITfContext,
+    shared: Rc<Shared>,
+    pair: (char, char),
+}
+
+impl ITfEditSession_Impl for PairBackspaceSession_Impl {
+    fn DoEditSession(&self, ec: u32) -> Result<()> {
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            apply_pair_backspace(&self.shared, &self.context, ec, self.pair)
+        }));
+        match result {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) => {
+                log(&format!("pair backspace edit session failed: {error}"));
+                Err(error)
+            }
+            Err(_) => {
+                log("pair backspace edit session panicked (caught)");
+                Err(Error::from(E_FAIL))
+            }
+        }
+    }
+}
+
+/// 请求异步读写会话，核对空对并执行退格双删（核对不上时回发原生退格）。
+pub(crate) fn request_pair_backspace(
+    context: &ITfContext,
+    client_id: u32,
+    shared: Rc<Shared>,
+    pair: (char, char),
+) -> Result<()> {
+    let session = PairBackspaceSession {
+        context: context.clone(),
+        shared,
+        pair,
     };
     request(context, client_id, session.into(), TF_ES_READWRITE)
 }

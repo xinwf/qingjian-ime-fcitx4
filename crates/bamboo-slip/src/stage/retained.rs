@@ -4,11 +4,13 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use taffy::NodeId;
+use tiny_skia::Pixmap;
 
 use crate::animation::{Keyframes, Placement, Transition};
 use crate::scene::Scene;
 
 use super::partial::Partial;
+use super::provisional::Provisional;
 
 pub(super) struct Retained {
     pub(super) scene: Scene,
@@ -43,6 +45,15 @@ pub(super) struct Retained {
 
     /// 循环动画局部重画的缓存；整张重画后作废。
     pub(super) partial: Option<Partial>,
+
+    /// 过渡动画局部重画用的上一帧整图；所有过渡播完立刻释放。
+    pub(super) transition_frame: Option<Pixmap>,
+
+    /// 各过渡节点上一帧在整张画布里的整像素外接矩形（含效果外扩）。
+    pub(super) transition_bounds: Vec<(NodeId, (i32, i32, i32, i32))>,
+
+    /// 这一帧用临时栅格顶着画的；准确的画好前为 `Some`。
+    pub(super) provisional: Option<Provisional>,
 }
 
 impl Retained {

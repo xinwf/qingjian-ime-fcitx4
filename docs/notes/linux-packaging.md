@@ -17,7 +17,7 @@ QINGJIAN_SAMPLE=1 apps/linux/packaging/build.sh   # 没有产品数据时只带�
 
 | 步骤 | 在哪做 | 为什么 |
 |---|---|---|
-| Rust 的 Server 与 IBus 前端 | Ubuntu 22.04 容器，编一次两种包共用 | 这两个只依赖 libc / libm / libgcc；在 glibc 2.35 上编，实际门槛是 `GLIBC_2.34`。工具链与 crate 缓存直接挂本机的 `~/.cargo` / `~/.rustup`；依赖树里有 `openssl-sys`，编译要 `libssl-dev`（最终二进制并不链 libssl） |
+| Rust 的 Server、IBus 前端与设置程序 | Ubuntu 22.04 容器，编一次两种包共用 | 这三个只依赖 libc / libm / libgcc；在 glibc 2.35 上编，实际门槛是 `GLIBC_2.34`。工具链与 crate 缓存直接挂本机的 `~/.cargo` / `~/.rustup`；依赖树里有 `openssl-sys`，编译要 `libssl-dev`（最终二进制并不链 libssl） |
 | fcitx5 插件（deb） | Debian 13 容器 | 插件要对着目标发行版自己的 fcitx5 编；`CMakeLists.txt` 要 5.1.8+，Ubuntu 24.04 只有 5.1.7 |
 | fcitx5 插件（rpm） | Fedora 42 容器 | 同上 |
 | 随包资源 | 本机，`files.py resources` | 与 `install.sh` 同一套产品数据校验（`tools/release/dicts.lock` / `models.lock`）与布局 |
@@ -28,7 +28,7 @@ QINGJIAN_SAMPLE=1 apps/linux/packaging/build.sh   # 没有产品数据时只带�
 `apps/linux/packaging/build-local.sh` 不用 Docker，只在本机 Debian/Ubuntu 上编、只出 deb：
 
 ```bash
-tools/release/data-fetch.sh                       # 产品数据；没有就设 QINGJIAN_SAMPLE=1
+tools/release/data-fetch.sh --platform linux     # 产品数据；没有就设 QINGJIAN_SAMPLE=1
 apps/linux/packaging/build-local.sh
 sudo apt install ./target/linux-pkg/out/qingjian_*.deb \
   ./target/linux-pkg/out/qingjian-fcitx4-addon_*.deb
@@ -39,10 +39,10 @@ sudo apt install ./target/linux-pkg/out/qingjian_*.deb \
 （老发行版上 C++20 支持不全）脚本会用 `g++-10` 重试。版本号沿用 `build.sh` 的算法，产物同样在
 `target/linux-pkg/out/`，别和容器打出的 `qingjian-fcitx5` 混用。
 
-`qingjian` 装的内容与容器包一样（Server、IBus 前端、词库、systemd 用户服务、图标），另外本机版多装
-`qingjian-settings` 与「青简设置」桌面项：容器包目前不带设置程序，Fcitx4 插件本身也没有内嵌设置面板，
-搜狗等输入法在托盘菜单里挂的是它们自己的设置，不随当前输入法切换。桌面项把 `Exec` 指到
-`/usr/bin/qingjian-settings`，从应用菜单打开就能改 `~/.config/qingjian/config.toml`（保存后热加载）。
+`qingjian` 装的内容与容器包一样（Server、IBus 前端、设置程序、词库、systemd 用户服务、图标），
+另有「青简设置」桌面项把 `Exec` 指到 `/usr/bin/qingjian-settings`，从应用菜单打开就能改
+`~/.config/qingjian/config.toml`（保存后热加载）。Fcitx4 插件本身没有内嵌设置面板，搜狗等输入法
+在托盘菜单里挂的是它们自己的设置，不随当前输入法切换。
 `postinst` / `prerm` 沿用 `deb/assemble.sh` 的逻辑，`Recommends` 换成 `ibus | qingjian-fcitx4-addon`。
 老 systemd（Ubuntu 20.04 的 245）上 root 用 `systemctl --user -M 用户@` 会报
 "Cannot access user instance remotely"，服务起不来；本机版先以 `runuser` 直连该用户的
@@ -69,7 +69,8 @@ sudo apt install ./target/linux-pkg/out/qingjian_*.deb \
 
 deb 与 rpm 都拆成两个包：
 
-- **`qingjian`**：`/usr/bin/qingjian-linux-server`、`/usr/bin/qingjian-linux-ibus`、`/usr/share/qingjian/resources/`（词库等，
+- **`qingjian`**：`/usr/bin/qingjian-linux-server`、`/usr/bin/qingjian-linux-ibus`、`/usr/bin/qingjian-settings`、
+  `/usr/share/applications/qingjian-settings.desktop`、`/usr/share/qingjian/resources/`（词库等，
   Server 按「可执行文件上一层的 `share/qingjian/resources`」找到它）、`/usr/share/ibus/component/qingjian.xml`、
   `/usr/lib/systemd/user/qingjian-server.service`。装的时候 `systemctl --global enable` 让每个用户登录后自动起 Server。
 - **`qingjian-fcitx5`**：fcitx5 插件与两份描述文件，放 fcitx5 自己的插件目录（Debian 是 `/usr/lib/<多架构>/fcitx5/`，Fedora 是 `/usr/lib64/fcitx5/`）。
@@ -84,8 +85,8 @@ IBus 要重新登录一次（或 `ibus restart`）才看得到新引擎。
 ### Debian / Ubuntu（deb）
 
 ```bash
-sudo apt install ./qingjian_<版本>_amd64.deb                 # IBus 用户
-sudo apt install ./qingjian_<版本>_amd64.deb ./qingjian-fcitx5_<版本>_amd64.deb   # fcitx5 用户
+sudo apt install ./qingjian-<版本>-linux-x86_64.deb                 # IBus 用户
+sudo apt install ./qingjian-<版本>-linux-x86_64.deb ./qingjian-fcitx5-<版本>-linux-x86_64.deb   # fcitx5 用户
 ```
 
 `qingjian` 只要 `libc6 (>= 2.34)`，Debian 12、Ubuntu 22.04 / 24.04 也装得上（IBus）；
@@ -94,8 +95,8 @@ sudo apt install ./qingjian_<版本>_amd64.deb ./qingjian-fcitx5_<版本>_amd64.
 ### Fedora 42 及以后（rpm）
 
 ```bash
-sudo dnf install ./qingjian-<版本>-1.fc42.x86_64.rpm
-sudo dnf install ./qingjian-<版本>-1.fc42.x86_64.rpm ./qingjian-fcitx5-<版本>-1.fc42.x86_64.rpm
+sudo dnf install ./qingjian-<版本>-linux-x86_64.rpm
+sudo dnf install ./qingjian-<版本>-linux-x86_64.rpm ./qingjian-fcitx5-<版本>-linux-x86_64.rpm
 ```
 
 KDE Plasma（Wayland）上输入法由 KWin 拉起，默认是 fcitx5：「系统设置 → 键盘 → 虚拟键盘」里选 IBus Wayland

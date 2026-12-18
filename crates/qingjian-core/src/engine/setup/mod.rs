@@ -1,13 +1,15 @@
 //! 注入与开关（词库的在 `dictionaries.rs`）：模糊音、双拼、翻译 / 学习 / 联想等 trait 实现的挂接，以及相应的只读访问。
 
+mod aux_code;
+mod keypad;
 mod learning;
+mod readings;
 
 use super::EMOJI_TOTAL;
-use super::aux_code::is_valid_aux_code_key;
 use super::{
-    DEFAULT_AUX_CODE_KEY, ENGLISH_CANDIDATES_MAX, Engine, GlossFiller, InputLogger, ModeKeys,
-    NEURAL_MARGIN, NEURAL_WEIGHT, Predictor, RESCORE_CONTEXT_CHARS, Translator, UsageMeter,
-    UsageSummary, VocabularyTracker, marked_rest,
+    ENGLISH_CANDIDATES_MAX, Engine, GlossFiller, InputLogger, ModeKeys, NEURAL_MARGIN,
+    NEURAL_WEIGHT, Predictor, RESCORE_CONTEXT_CHARS, Translator, UsageMeter, UsageSummary,
+    VocabularyTracker,
 };
 use crate::candidate::Language;
 use crate::correction::TypoCosts;
@@ -20,15 +22,21 @@ use crate::panel::PanelHistory;
 use crate::sentence::{Interpolation, LanguageModel, Personal, SearchLimits, SentenceScorer};
 use crate::shuangpin::{Layout, Scheme};
 use crate::traditional::{Traditional, TraditionalVariant};
-use qingjian_dictionary::{AuxCodeLookup, CodeTable, WordList};
+use qingjian_dictionary::{CodeTable, WordList};
 
 use crate::code_scheme::CodeScheme;
+use crate::engine::keys::marked_rest;
 use std::sync::Arc;
 
 impl Engine {
     /// 设置中文模式的标点转换。
     pub fn set_full_width_punctuation(&mut self, enabled: bool) {
         self.full_width_punctuation = enabled;
+    }
+
+    /// 中文模式是否开启全角标点转换。
+    pub fn full_width_punctuation(&self) -> bool {
+        self.full_width_punctuation
     }
 
     /// 中文标点开着也保持半角的符号（写代码常用的 `` ` `` 之类），只认会转全角的标点（[`crate::punctuation::converts`]）。
@@ -43,6 +51,7 @@ impl Engine {
     pub fn set_custom_phrases(&mut self, phrases: Vec<crate::CustomPhrase>) -> Result<(), String> {
         crate::custom_phrase::validate_phrases(&phrases)?;
         self.custom_phrases = phrases;
+        self.invalidate_choice_snapshot();
         Ok(())
     }
 
@@ -55,6 +64,7 @@ impl Engine {
     pub fn set_shuangpin_layout(&mut self, layout: Option<Arc<Layout>>) {
         if self.shuangpin != layout {
             self.chain.clear_code_words();
+            self.invalidate_choice_snapshot();
         }
         self.shuangpin = layout;
         *self.correction_cache.borrow_mut() = None;
@@ -92,46 +102,39 @@ impl Engine {
         self.shuangpin_full_pinyin
     }
 
-    /// 挂上辅码码表（用户导入的与随包的笔画表）。照 [`Self::set_extra_dictionaries`] 的模式：壳按目录与配置装配。
-    pub fn with_aux_codes(mut self, tables: Vec<Arc<dyn AuxCodeLookup>>) -> Self {
-        self.aux_codes = tables;
-        self
-    }
-
-    /// 运行时换码表（导入 / 移除 / 开关之后）；顺带退出辅码态，免得筛的是一张已经不在的表。
-    pub fn set_aux_codes(&mut self, tables: Vec<Arc<dyn AuxCodeLookup>>) {
-        self.aux_codes = tables;
-        self.aux_code = None;
-    }
-
-    pub fn aux_codes(&self) -> &[Arc<dyn AuxCodeLookup>] {
-        &self.aux_codes
-    }
-
-    /// 换辅码触发键（配置项 `[general] aux_code_key`）。非法的键（含当前翻页键 `page_keys`，
-    /// 配置项 `[general] page_keys`）退回缺省 `;`。
-    pub fn set_aux_code_key(&mut self, key: char, page_keys: (char, char)) {
-        self.aux_code_key = if is_valid_aux_code_key(key, page_keys) {
-            key
-        } else {
-            DEFAULT_AUX_CODE_KEY
-        };
-    }
-
-    /// 换「码删空后留在辅码态」开关（配置项 `[general] aux_code_keep_empty`，缺省开）。
-    pub fn set_aux_keep_empty(&mut self, keep: bool) {
-        self.aux_keep_empty = keep;
-    }
-
-    /// 换辅码总开关（配置项 `[aux_code] enabled`，缺省关）。关掉时辅码整线关：触发键不进辅码态，
-    /// 纯拼音态也不逐候查首条码；开着但没有码表（`aux_codes` 为空）同样不进辅码态。
-    pub fn set_aux_enabled(&mut self, enabled: bool) {
-        self.aux_enabled = enabled;
+    /// `u` 模式候选旁要不要那行笔顺 / 读音小字（配置 `[general] u_mode_stroke_hint`，缺省要）。
+    /// 关掉之后那行小字整行不出。
+    pub fn set_u_mode_stroke_hint(&mut self, on: bool) {
+        self.u_stroke_hint = on;
     }
 
     /// 换「候选上显示码」开关（配置项 `[general] aux_code_show`，缺省关）：纯拼音态挂不挂首条码。
     pub fn set_aux_show(&mut self, show: bool) {
         self.aux_show = show;
+    }
+
+    /// v 模式参数位置上打 `cb` 时是否换成剪贴板内容（配置 `[general] v_mode_clipboard_cb`，缺省关）。
+    pub fn set_v_mode_clipboard_cb(&mut self, on: bool) {
+        self.v_clipboard_cb = on;
+    }
+
+    /// 换剪贴板来源。壳在自己那边实现 [`crate::shortcut::clipboard::Source`]。
+    pub fn set_clipboard_source(
+        &mut self,
+        source: std::sync::Arc<dyn crate::shortcut::clipboard::Source>,
+    ) {
+        self.clipboard = source;
+    }
+
+    /// 辅码态是否「只调顺序、不筛候选」（配置 `[general] aux_code_weighting`，缺省关）。
+    /// 关着时与原来的筛选一致：码段对不上的词不出。
+    pub fn set_aux_weighting(&mut self, on: bool) {
+        self.aux_weighting = on;
+    }
+
+    /// 单打日历缩写时整组是否压到词前面（配置 `[general] calendar_shortcuts_first`，缺省不压）。
+    pub fn set_calendar_shortcuts_first(&mut self, on: bool) {
+        self.calendar_group_first = on;
     }
 
     /// 换「候选上显示声调」开关（配置项 `[general] show_tones`，缺省关）。
@@ -156,19 +159,6 @@ impl Engine {
     /// 目前是否處於注音模式。
     pub fn is_zhuyin_mode(&self) -> bool {
         self.zhuyin
-    }
-
-    /// 九宫格方案开关（手机 9 键）。与双拼、注音一样是输入方案，不是模式。
-    pub fn set_nine_key(&mut self, on: bool) {
-        if self.nine_key != on {
-            self.chain.clear_code_words();
-        }
-        self.nine_key = on;
-        self.forget_span_cache();
-    }
-
-    pub fn is_nine_key(&self) -> bool {
-        self.nine_key
     }
 
     /// 设繁体输出：候选与上屏文本在出 Core 时换成繁体，词库与学习数据仍是简体（见 [`crate::traditional`]）。
@@ -197,6 +187,28 @@ impl Engine {
         if let Some(code) = &mut self.code {
             code.auto_commit = auto_commit;
             code.top = top;
+        }
+    }
+
+    /// 只改混输下的形码按键规则，缺省关闭，不影响纯拼音与纯形码。
+    pub fn set_mixed_code_rules(&mut self, auto_commit: bool, top: bool) {
+        if let Some(code) = &mut self.code {
+            code.mixed_auto_commit = auto_commit;
+            code.mixed_top = top;
+        }
+    }
+
+    /// 候选旁是否显示形码编码（纯形码与形码混输均生效）。
+    pub fn set_code_show(&mut self, show: bool) {
+        if let Some(code) = &mut self.code {
+            code.show_code = show;
+        }
+    }
+
+    /// 纯形码满码空码后再敲字母是否自动清空错码重起。
+    pub fn set_code_clear_on_empty(&mut self, clear: bool) {
+        if let Some(code) = &mut self.code {
+            code.clear_on_empty = clear;
         }
     }
 
@@ -257,7 +269,7 @@ impl Engine {
         self.shuangpin
             .as_deref()
             .filter(|layout| layout.uses_semicolon())
-            .is_some_and(|layout| layout.decode_fuzzy(body, self.fuzzy).pending_initial())
+            .is_some_and(|layout| layout.decode_fuzzy(body, &self.fuzzy).pending_initial())
     }
 
     /// 只用形码：码表挂着、拼音侧关着。
@@ -296,6 +308,26 @@ impl Engine {
         self.modes().question_mark
     }
 
+    /// 模式里的用法提示，壳画在拼音行下方；别的输入为 `None`。
+    ///
+    /// 两种时候给：只敲了一个模式键（只有 `v` 或只有 `u`），以及子模式名敲全、还没填参数
+    /// （`vtrans`、`vstat`）——那几处候选是空的，不给句话就是一片空白。
+    /// 参数一开始写就不给了，再敲一个键就进了具体内容，提示反而挡路。
+    pub fn mode_hint(&self) -> Option<&'static str> {
+        let scope = self.composition.scope();
+        let expression = self.modes().expression;
+        if let Some(body) = scope.strip_prefix(expression) {
+            if body.is_empty() {
+                return Some("v：算式、中文数字与金额、日期、进制、位运算、统计");
+            }
+            return crate::shortcut::modes::hint(body);
+        }
+        if scope == self.modes().question.to_string() {
+            return Some("u：码点查字、笔画与部件拆字");
+        }
+        None
+    }
+
     /// 双拼开着时把一段键解成全拼；全拼下为 `None`，调用方原样用键。
     pub(super) fn decode(&self, keys: &str) -> Option<EngineDecoded> {
         if self.zhuyin {
@@ -303,12 +335,12 @@ impl Engine {
         } else {
             self.shuangpin
                 .as_deref()
-                .map(|layout| EngineDecoded::Shuangpin(layout.decode_fuzzy(keys, self.fuzzy)))
+                .map(|layout| EngineDecoded::Shuangpin(layout.decode_fuzzy(keys, &self.fuzzy)))
         }
     }
 
-    /// 一段键的全部读法：纯双拼（或注音）一条，开了混输时还有全拼与两种打法交替的读法。
-    /// 第一条是主读法，拼音行、尾巴与上屏消耗都按它算；其余读法只参与候选与整句比分数。
+    /// 一段键的全部读法：纯双拼（含自定义双拼一键多韵展开）或注音，开了混输时还有全拼与两种打法交替的读法。
+    /// 第一条是主读法，拼音行、尾巴与上屏消耗都按它算；其余读法参与候选与整句比分数。
     pub(super) fn decode_readings(&self, keys: &str) -> Vec<EngineDecoded> {
         match (
             self.zhuyin,
@@ -316,7 +348,12 @@ impl Engine {
             self.shuangpin_full_pinyin,
         ) {
             (false, Some(layout), true) => layout
-                .decode_mixed(keys, self.fuzzy)
+                .decode_mixed(keys, &self.fuzzy)
+                .into_iter()
+                .map(EngineDecoded::Shuangpin)
+                .collect(),
+            (false, Some(layout), false) => layout
+                .decode_all_fuzzy(keys, &self.fuzzy)
                 .into_iter()
                 .map(EngineDecoded::Shuangpin)
                 .collect(),
@@ -335,7 +372,7 @@ impl Engine {
         }
         match self.decode(rest) {
             Some(decoded) => decoded.marked(),
-            None => marked_rest(rest),
+            None => marked_rest(rest, self.fuzzy_trie.as_ref()),
         }
     }
 
@@ -368,20 +405,27 @@ impl Engine {
     }
 
     pub fn with_fuzzy(mut self, rules: FuzzyRules) -> Self {
+        self.fuzzy_trie = Self::build_fuzzy_trie(&rules);
         self.fuzzy = rules;
         self
     }
 
-    /// 换模糊音规则：格子缓存里的代价随写法变，一起作废。
+    /// 换模糊音规则：格子缓存、拼写纠正缓存与补充音节表随规则一起更新。
     pub fn set_fuzzy(&mut self, rules: FuzzyRules) {
-        if self.fuzzy != rules {
+        let changed = self.fuzzy != rules;
+        if changed {
             self.forget_span_cache();
+            self.correction_cache.borrow_mut().take();
+            self.fuzzy_trie = Self::build_fuzzy_trie(&rules);
         }
         self.fuzzy = rules;
+        if changed {
+            self.rebuild_nine_key_fuzzy_table();
+        }
     }
 
-    pub fn fuzzy(&self) -> FuzzyRules {
-        self.fuzzy
+    pub fn fuzzy(&self) -> &FuzzyRules {
+        &self.fuzzy
     }
 
     /// 设置显式选区翻译的提供方，独立于自动联想；取消后旧结果不会上屏。
@@ -408,12 +452,16 @@ impl Engine {
     /// `None` 用缺省 [`NEURAL_WEIGHT`] / [`NEURAL_MARGIN`] / [`RESCORE_CONTEXT_CHARS`]。
     pub fn with_sentence_scorer(
         mut self,
-        scorer: Box<dyn SentenceScorer>,
+        mut scorer: Box<dyn SentenceScorer>,
         weight: Option<f64>,
         margin: Option<f64>,
         context: Option<usize>,
     ) -> Self {
         self.generative = scorer.generates();
+        if self.generative {
+            let readings = self.extract_single_char_readings();
+            scorer.attach_readings(&readings);
+        }
         self.sentence_scorer = Some(scorer);
         self.rescorer = None;
         self.set_neural_parameters(weight, margin, context);
@@ -441,9 +489,15 @@ impl Engine {
     }
 
     /// 运行时换 / 卸异步重打分器（壳里模型在后台加载完才接上，配置关掉就卸）。
-    pub fn set_async_sentence_scorer(&mut self, scorer: Option<Box<dyn SentenceScorer>>) {
+    pub fn set_async_sentence_scorer(&mut self, mut scorer: Option<Box<dyn SentenceScorer>>) {
         self.sentence_scorer = None;
         self.generative = scorer.as_ref().is_some_and(|s| s.generates());
+        if self.generative
+            && let Some(ref mut s) = scorer
+        {
+            let readings = self.extract_single_char_readings();
+            s.attach_readings(&readings);
+        }
         let wake = self.wake.clone();
         self.rescorer = scorer.map(|scorer| super::rescoring::RescoreWorker::spawn(scorer, wake));
         *self.neural_cache.borrow_mut() = super::rescoring::NeuralCache::default();
@@ -542,6 +596,8 @@ impl Engine {
 
     pub fn with_english(mut self, words: WordList) -> Self {
         self.english = Some(words);
+        *self.nine_key_english_index.borrow_mut() = None;
+        *self.correction_cache.borrow_mut() = None;
         self
     }
 
@@ -583,6 +639,7 @@ impl Engine {
     /// 中文模式下给不给英文词与补全（配置 `[general] english_in_chinese`，缺省开）；英文模式不受影响。
     pub fn set_english_in_chinese(&mut self, on: bool) {
         self.english_in_chinese = on;
+        *self.correction_cache.borrow_mut() = None;
     }
 
     pub fn english_in_chinese(&self) -> bool {
@@ -596,9 +653,9 @@ impl Engine {
     }
 
     /// 有中文候选时英文最高排到第几位（配置 `[general] english_min_position`，缺省 1 即不限制）。
-    /// 没有中文候选时英文照旧排第一；范围 1–9，越界收拢。
+    /// 没有中文候选时英文照旧排第一；范围 1–10（每页最多 10 个），越界收拢。
     pub fn set_english_min_position(&mut self, position: usize) {
-        self.english_min_position = position.clamp(1, 9);
+        self.english_min_position = position.clamp(1, 10);
     }
 
     /// 中英混输里中文候选是否总排在英文词前面（配置 `[general] chinese_first`，缺省关）。

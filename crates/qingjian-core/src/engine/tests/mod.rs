@@ -11,14 +11,19 @@ mod chaizi;
 mod cloud;
 mod code;
 mod contacts;
+mod context_order;
 mod correction;
 mod custom;
+mod direct_aux;
 mod email;
 mod emoji;
 mod english;
 mod follow_up;
+mod fourteen_key;
+mod fuzzy;
 mod general;
 mod generated;
+mod gestures;
 mod held;
 mod learning;
 mod lookup;
@@ -31,6 +36,8 @@ mod polyphone;
 mod privacy;
 mod raw;
 mod reading;
+mod reign;
+mod retraction;
 mod shuangpin;
 mod single_chars;
 mod spacing;
@@ -48,6 +55,8 @@ use std::sync::{Arc, Mutex};
 use super::*;
 
 use crate::candidate::{Candidate, CandidateKind, PartOfSpeech, Sense, Translation};
+use crate::engine::keys::{choice_key, looks_like_english_word};
+use crate::parser::ParseError;
 use crate::shuangpin::Scheme;
 
 const SAMPLE: &str = "开发\tkai fa\t9000\n开发者\tkai fa zhe\t3000\n开饭\tkai fan\t800\n开放\tkai fang\t20000\n西安\txi an\t4000\n先\txian\t10000\n下\txia\t8000\n想\txiang\t9000\n开\tkai\t20000\n咖啡\tka fei\t5000\n不\tbu\t1000\n";
@@ -76,6 +85,25 @@ fn xiaohe() -> Engine {
     let mut engine = engine();
     engine.set_shuangpin(Some(Scheme::Xiaohe));
     engine
+}
+
+/// 在一个用例里打开零声母简写，离开作用域自动关回去。
+///
+/// 开关是线程本地的（见 `parser::set_zero_initial_abbreviation`），用 `engine()` 造出来的引擎
+/// 都读同一个线程上的值 —— 忘了关就会漏给同一线程后面的用例。
+struct Abbreviation;
+
+impl Abbreviation {
+    fn on() -> Self {
+        crate::parser::set_zero_initial_abbreviation(true);
+        Self
+    }
+}
+
+impl Drop for Abbreviation {
+    fn drop(&mut self) {
+        crate::parser::set_zero_initial_abbreviation(false);
+    }
 }
 
 /// 与 [`Engine::take_raw`] 里的判断一致：原样上屏的串要不要记成英文词。
@@ -410,6 +438,11 @@ impl Learner for WordLearner {
     fn unrecord_transition(&mut self, context: sentence::Context<'_>, word: &str, times: u32) {
         self.ngram.unrecord(context, word, times);
         self.shared.lock().unwrap().1.unrecord(context, word, times);
+    }
+
+    fn forget_pair(&mut self, previous: &str, word: &str) -> bool {
+        self.shared.lock().unwrap().1.forget_pair(previous, word);
+        self.ngram.forget_pair(previous, word) > 0
     }
 
     fn user_ngram(&self) -> Option<&sentence::UserNgram> {

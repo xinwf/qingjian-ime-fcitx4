@@ -58,8 +58,24 @@ impl Engine {
             self.personal(),
             self.chain.context(),
             hit.text,
-            sentence::fallback_log_prob(hit.frequency, hit.secondary, log_total),
+            sentence::fallback_log_prob(hit.text, hit.frequency, hit.secondary, log_total),
         ) - sentence::reading_cost(hit)
+    }
+
+    /// [`Self::lookup_all`] 的流式版本：逐条回调词库命中，省去单字母/大简拼查询分配数万条 `Match` 的瞬时大堆。
+    pub(in crate::engine) fn visit_all<'a>(
+        &'a self,
+        positions: &[Vec<qingjian_dictionary::SyllablePattern<'_>>],
+        mut emit: impl FnMut(Match<'a>),
+    ) {
+        self.dictionary.visit_pattern_alt(positions, &mut emit);
+        for dictionary in self.all_dictionaries().into_iter().skip(1) {
+            if dictionary.is_secondary() {
+                dictionary.visit_exact_alt(positions, &mut emit);
+            } else {
+                dictionary.visit_pattern_alt(positions, &mut emit);
+            }
+        }
     }
 
     /// 主词库与用户词一起查（每个位置多种写法）。用户词是用户自己选过的（云联想接受的词等），排序上靠 weight 自然靠前。
@@ -95,6 +111,34 @@ impl Engine {
             .any(|d| d.lookup_exact(&patterns).iter().any(|m| m.text == text))
     }
 
+    /// `text` 按这串音节是否在非用户词的主/附加词库里（不含 `user_words` 自造词与补充词库）。
+    pub(in crate::engine) fn in_non_user_primary_dictionary(
+        &self,
+        text: &str,
+        syllables: &[String],
+    ) -> bool {
+        let patterns: Vec<_> = syllables
+            .iter()
+            .map(|s| qingjian_dictionary::SyllablePattern::complete(s))
+            .collect();
+        std::iter::once(&self.dictionary)
+            .chain(self.extra_dictionaries.iter())
+            .filter(|d| !d.is_secondary())
+            .any(|d| d.lookup_exact(&patterns).iter().any(|m| m.text == text))
+    }
+
+    /// 只要音节数正好等于位置数的词，主词库与用户词一起查（流式版本，避免前缀大查词分配临时大 `Vec`）。
+    pub(in crate::engine) fn visit_exact_all<'a>(
+        &'a self,
+        positions: &[Vec<qingjian_dictionary::SyllablePattern<'_>>],
+        mut emit: impl FnMut(Match<'a>),
+    ) {
+        self.dictionary.visit_exact_alt(positions, &mut emit);
+        for dictionary in self.all_dictionaries().into_iter().skip(1) {
+            dictionary.visit_exact_alt(positions, &mut emit);
+        }
+    }
+
     /// 只要音节数正好等于位置数的词，主词库与用户词一起查。
     pub(in crate::engine) fn lookup_exact_all(
         &self,
@@ -105,5 +149,19 @@ impl Engine {
             hits.extend(dictionary.lookup_exact_alt(positions));
         }
         hits
+    }
+
+    /// 流式遍历精确命中（音节数等于位置数）并返回任意词库是否存在以这串位置为前缀的更长词，
+    /// 避免九宫格前缀查词一次性分配大块临时 `Vec<Match>`。
+    pub(in crate::engine) fn visit_exact_all_step<'a>(
+        &'a self,
+        positions: &[Vec<qingjian_dictionary::SyllablePattern<'_>>],
+        mut emit: impl FnMut(Match<'a>),
+    ) -> bool {
+        let mut has_longer = self.dictionary.visit_exact_alt_step(positions, &mut emit);
+        for dictionary in self.all_dictionaries().into_iter().skip(1) {
+            has_longer |= dictionary.visit_exact_alt_step(positions, &mut emit);
+        }
+        has_longer
     }
 }

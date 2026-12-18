@@ -115,6 +115,13 @@ fn general_and_shortcut_sections_parse() {
     );
     assert_eq!(config.shortcut.switch_mode, SwitchKeys::default());
     assert!(config.general.english_mode);
+    assert!(config.general.menubar_indicator);
+}
+
+#[test]
+fn menubar_indicator_can_be_disabled() {
+    let config: Config = toml::from_str("[general]\nmenubar_indicator = false\n").unwrap();
+    assert!(!config.general.menubar_indicator);
 }
 
 #[test]
@@ -206,6 +213,10 @@ fn per_scheme_code_rules_go_into_nested_sections() {
     std::fs::write(&path, "[general]\ncode = \"wubi86\"\n").unwrap();
     Config::set_value(&path, "code.wubi86", "top", false).unwrap();
     Config::set_value(&path, "code.wubi86", "auto_commit", true).unwrap();
+    Config::set_value(&path, "code.wubi86", "mixed_auto_commit", true).unwrap();
+    Config::set_value(&path, "code.wubi86", "mixed_top", false).unwrap();
+    Config::set_value(&path, "code.wubi86", "show_code", true).unwrap();
+    Config::set_value(&path, "code.wubi86", "clear_on_empty", true).unwrap();
     Config::set_value(&path, "code.huma", "top", true).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("[code.wubi86]") && !text.contains("[code]\n"));
@@ -215,10 +226,47 @@ fn per_scheme_code_rules_go_into_nested_sections() {
         CodeRules {
             auto_commit: Some(true),
             top: Some(false),
+            mixed_auto_commit: Some(true),
+            mixed_top: Some(false),
+            show_code: Some(true),
+            clear_on_empty: Some(true),
         }
     );
     assert_eq!(config.code_rules("huma").top, Some(true));
     assert_eq!(config.code_rules("zhengma"), CodeRules::default());
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn setters_keep_the_rest_of_an_inline_table_section() {
+    // 手写的配置可以把分节写成行内表，加载时照样认；改其中一个键不能把同节其余的键清掉。
+    let path = std::env::temp_dir().join("qingjian-config-inline-section-test.toml");
+    std::fs::write(
+        &path,
+        "general = { page_size = 7 }\nfuzzy = { z_zh = true, n_l = true }\ncode = { wubi86 = { auto_commit = true } }\n",
+    )
+    .unwrap();
+    Config::set_bool(&path, "fuzzy", "an_ang", true).unwrap();
+    Config::set_value(&path, "general", "appearance", "dark").unwrap();
+    Config::set_value(&path, "code.wubi86", "top", true).unwrap();
+    let config = Config::load(&path).unwrap();
+    assert_eq!(config.general.page_size, 7);
+    assert_eq!(config.general.appearance(), Appearance::Dark);
+    assert!(config.fuzzy.z_zh && config.fuzzy.n_l && config.fuzzy.an_ang);
+    assert_eq!(
+        config.code_rules("wubi86"),
+        CodeRules {
+            auto_commit: Some(true),
+            top: Some(true),
+            ..CodeRules::default()
+        }
+    );
+    // 改过的分节照旧写成标准表。
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        text.contains("[fuzzy]") && text.contains("[code.wubi86]"),
+        "{text}"
+    );
     let _ = std::fs::remove_file(&path);
 }
 
@@ -293,15 +341,17 @@ fn missing_file_is_default() {
 #[test]
 fn font_sizes_and_animations_parse_and_default() {
     let config: Config = toml::from_str(
-        "[general]\ncandidate_font_size = 20\nannotation_font_size = 13.5\nanimations = false\n",
+        "[general]\ncandidate_font_size = 20\nannotation_font_size = 13.5\nanimations = false\ncandidate_diff_highlight = false\n",
     )
     .unwrap();
     assert_eq!(config.general.candidate_font_size.get(), Some(20.0));
     assert_eq!(config.general.annotation_font_size.get(), Some(13.5));
     assert!(!config.general.animations);
+    assert!(!config.general.candidate_diff_highlight);
     let default = Config::default();
     assert_eq!(default.general.candidate_font_size.get(), None);
     assert!(default.general.animations);
+    assert!(default.general.candidate_diff_highlight);
     assert_eq!(FontSize(-3.0).get(), None);
 }
 
@@ -372,4 +422,31 @@ fn base_dictionary_switch_is_separate_from_disabled_files() {
     assert!(!config.dictionaries.is_enabled("base"));
     let config: Config = toml::from_str("[dictionaries]\nbase = false\n").unwrap();
     assert!(!config.dictionaries.base);
+}
+
+#[test]
+fn theme_fonts_remember_per_theme_and_fallback_to_legacy_font() {
+    let legacy: Config =
+        toml::from_str("[general]\ntheme = \"qingjian\"\nfont = \"Maple Mono NF CN\"\n").unwrap();
+    assert_eq!(legacy.active_font(), "Maple Mono NF CN");
+
+    let per_theme: Config = toml::from_str(
+        "[general]\ntheme = \"retro-pixel\"\nfont = \"Legacy Font\"\n\n[theme_fonts]\nqingjian = \"Maple Mono NF CN\"\nretro-pixel = \"\"\n",
+    )
+    .unwrap();
+    // 显式空串表示「跟随主题」，不再回退到旧全局 font
+    assert_eq!(per_theme.active_font(), "");
+    assert_eq!(per_theme.font_for_theme("qingjian"), "Maple Mono NF CN");
+    assert_eq!(per_theme.font_for_theme("sakura"), "Legacy Font");
+
+    let clean: Config = toml::from_str(
+        "[general]\ntheme = \"retro-pixel\"\n\n[theme_fonts]\nqingjian = \"Maple Mono NF CN\"\n",
+    )
+    .unwrap();
+    assert_eq!(clean.active_font(), "");
+    assert_eq!(clean.font_for_theme("qingjian"), "Maple Mono NF CN");
+    assert_eq!(
+        toml::from_str::<Config>(&toml::to_string(&clean).unwrap()).unwrap(),
+        clean
+    );
 }

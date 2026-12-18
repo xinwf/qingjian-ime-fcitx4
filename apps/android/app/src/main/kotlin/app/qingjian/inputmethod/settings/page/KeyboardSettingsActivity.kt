@@ -23,16 +23,15 @@ class KeyboardSettingsActivity : PageActivity() {
                 getString(R.string.section_size),
                 listOf(
                     ui.slider(
-                        R.string.height_title, null,
+                        R.string.height_title, R.string.height_note,
                         Settings.HEIGHT_MIN, Settings.HEIGHT_MAX, settings.heightPercent, step = 1,
                         format = { "$it%" },
                     ) { prefs.edit().putInt(Settings.KEY_HEIGHT, it).apply() },
-                    ui.toggle(R.string.fullscreen_title, null, settings.fullscreenAdapt) {
+                    ui.toggle(R.string.fullscreen_title, R.string.fullscreen_note, settings.fullscreenAdapt) {
                         prefs.edit().putBoolean(Settings.KEY_FULLSCREEN, it).apply()
                         rebuild()
                     },
                 ) + bottomPickers(settings),
-                getString(R.string.height_note) + "\n" + getString(R.string.fullscreen_note),
             ),
             ui.group(
                 R.string.section_keys,
@@ -45,7 +44,6 @@ class KeyboardSettingsActivity : PageActivity() {
                     prefs.edit().putBoolean(Settings.KEY_POPUP, it).apply()
                 },
                 arrangementPicker(settings),
-                footer = R.string.arrangement_note,
             ),
             ui.group(
                 R.string.section_gestures,
@@ -61,6 +59,34 @@ class KeyboardSettingsActivity : PageActivity() {
                 ui.toggle(R.string.flick_clear_title, R.string.flick_clear_note, settings.flickClear) {
                     prefs.edit().putBoolean(Settings.KEY_FLICK_CLEAR, it).apply()
                 },
+                ui.toggle(
+                    R.string.flick_delete_line_title,
+                    R.string.flick_delete_line_note,
+                    settings.flickDeleteLine,
+                ) {
+                    prefs.edit().putBoolean(Settings.KEY_FLICK_DELETE_LINE, it).apply()
+                },
+                ui.toggle(
+                    R.string.flick_delete_word_title,
+                    R.string.flick_delete_word_note,
+                    settings.flickDeleteWord,
+                ) {
+                    prefs.edit().putBoolean(Settings.KEY_FLICK_DELETE_WORD, it).apply()
+                },
+                ui.toggle(
+                    R.string.flick_delete_by_char_chinese_title,
+                    R.string.flick_delete_by_char_chinese_note,
+                    settings.flickDeleteByCharChinese,
+                ) {
+                    prefs.edit().putBoolean(Settings.KEY_FLICK_DELETE_BY_CHAR_CHINESE, it).apply()
+                },
+                ui.toggle(
+                    R.string.flick_delete_by_char_english_title,
+                    R.string.flick_delete_by_char_english_note,
+                    settings.flickDeleteByCharEnglish,
+                ) {
+                    prefs.edit().putBoolean(Settings.KEY_FLICK_DELETE_BY_CHAR_ENGLISH, it).apply()
+                },
                 ui.toggle(R.string.space_cursor_title, R.string.space_cursor_note, settings.spaceCursor) {
                     prefs.edit().putBoolean(Settings.KEY_SPACE_CURSOR, it).apply()
                 },
@@ -73,7 +99,7 @@ class KeyboardSettingsActivity : PageActivity() {
             ),
             ui.group(
                 null,
-                ui.link(R.string.page_game_keyboard, getString(if (GameKeyboard.load(this).enabled) R.string.value_on else R.string.value_off)) {
+                ui.link(R.string.page_game_keyboard, getString(if (GameKeyboard.load(this).enabled) R.string.value_on else R.string.value_off), R.string.game_link_note) {
                     startActivity(Intent(this, GameKeyboardActivity::class.java))
                 },
             ),
@@ -123,7 +149,7 @@ class KeyboardSettingsActivity : PageActivity() {
     private fun arrangementPicker(settings: Settings): View {
         val names = listOf(R.string.arrangement_standard, R.string.arrangement_left_thumb).map(::getString)
         val selected = settings.arrangement.ordinal
-        return ui.picker(R.string.arrangement_title, names[selected], names, selected) {
+        return ui.picker(R.string.arrangement_title, names[selected], names, selected, R.string.arrangement_note) {
             prefs.edit().putString(Settings.KEY_ARRANGEMENT, Settings.Arrangement.entries[it].name).apply()
             rebuild()
         }

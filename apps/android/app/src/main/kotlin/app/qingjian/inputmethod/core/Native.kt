@@ -17,6 +17,9 @@ internal object Native {
     /** 失败返回 0，原因在 logcat（标签 qingjian）。 */
     external fun create(dataDir: String, userDir: String): Long
 
+    /** 轻量辅助服务句柄（仅语音与快捷翻译，不加载词库、章句模型与候选条字体库）；失败返回 0。 */
+    external fun createService(dataDir: String, userDir: String): Long
+
     /** 「青简翻译」用的轻量句柄（只能 setCloud / translate / pollTranslation / destroy）；[language] 是学习语言代码。失败返回 0。 */
     external fun createTranslation(dataDir: String, userDir: String, language: String): Long
 
@@ -24,7 +27,7 @@ internal object Native {
 
     external fun push(handle: Long, codePoint: Int): String?
 
-    external fun backspace(handle: Long): String?
+    external fun backspace(handle: Long, repeat: Boolean): String?
 
     /** 滑完一笔（`{points, keys}` 的 JSON，像素）：解出的字母进组句，回一帧。 */
     external fun swipe(handle: Long, input: String): String?
@@ -48,13 +51,17 @@ internal object Native {
 
     external fun clear(handle: Long): String?
 
+    /** 删掉组句里光标前的一个音节（拖删「中文逐字」开着时的一步）。 */
+    external fun deleteSyllable(handle: Long): String?
+
     /** 删除键上划清掉了光标前的 [text]（壳已经删了）：帧里放一个「撤销」，选它原样放回。 */
     external fun cleared(handle: Long, text: String): String?
 
     /** 候选条上放着上屏名字后的电话邮箱、或清空后的「撤销」：删除键、重输键先只收起它们。 */
     external fun hasOffer(handle: Long): Boolean
 
-    external fun setNineKey(handle: Long, on: Boolean): String?
+    /** 九宫格方案开关；[fourteen] 是十四键（同一个方案，只换并键的码）。 */
+    external fun setNineKey(handle: Long, on: Boolean, fourteen: Boolean): String?
 
     external fun pin(handle: Long, alternative: String): String?
 
@@ -65,8 +72,8 @@ internal object Native {
     /** 双拼方案（空串为全拼）与 preedit 是否显示敲的键。 */
     external fun setShuangpin(handle: Long, scheme: String, rawPreedit: Boolean): String?
 
-    /** 五笔开关；[mixed] 时拼音也开着（混输）。 */
-    external fun setWubi(handle: Long, on: Boolean, mixed: Boolean): String?
+    /** 五笔开关；[mixed] 时拼音也开着（混输）；[clearOnEmpty] 单用五笔时满码空码再敲字母清掉错码。 */
+    external fun setWubi(handle: Long, on: Boolean, mixed: Boolean, clearOnEmpty: Boolean): String?
 
     external fun setOptions(handle: Long, options: String): String?
 
@@ -165,6 +172,9 @@ internal object Native {
     /** 剪贴板卡片的代码显示 JSON（{code, spans: [[起, 止, 种类]]}，UTF-16 偏移），不要句柄。 */
     external fun codeView(text: String): String?
 
+    /** Core 验证码识别 JSON（{code, contextual}）；没有匹配时返回 null。 */
+    external fun detectOtp(text: String): String?
+
     /** 拆词：一段文字切成可点选的小块（JSON 字符串数组）。 */
     external fun textPieces(handle: Long, text: String): String?
 
@@ -185,6 +195,9 @@ internal object Native {
 
     /** 快捷翻译发一条；没接云端或文字为空返回 false。 */
     external fun translate(handle: Long, text: String): Boolean
+
+    /** 快捷翻译按指定双向语言对（[source] ⇄ [target]）发一条；语种无效、两端相同、没接云端或文字为空返回 false。 */
+    external fun translateBetween(handle: Long, text: String, source: String, target: String): Boolean
 
     /** 译文：null 是还没到，空串是模型没给出内容。 */
     external fun pollTranslation(handle: Long): String?
@@ -227,6 +240,22 @@ internal object Native {
     /** 「符号」或「表情」组的「常用」该显示的条目（JSON 数组），用过的在前；出错返回 null。 */
     external fun panelCommon(userDir: String, group: String): String?
 
+    /**
+     * 光标前那个「词」有多长（按 UTF-16 单位算，与 `deleteSurroundingText` 一致），删一词手势按它定边界。
+     *
+     * 实现在 `qingjian_core::text::word_tail_length`，各平台共用一份，别在壳里再写一遍。
+     */
+    external fun wordTailLength(text: String): Int
+
+    /** 「删整行」要从光标前往回删多少个字符（按 UTF-16 计）。 */
+    external fun lineTailLength(text: String): Int
+
+    /** 这个字符算不算「一个词里的字符」，与 [wordTailLength] 同一套规则。 */
+    external fun isWordChar(c: Char): Boolean
+
+    /** 是不是汉字（含扩展区、兼容区）。与 Rust 的 `text::is_han` 同一份规则。 */
+    external fun isHan(c: Char): Boolean
+
     /** 面板里点了一格，记一次使用（[userDir] 里的 panel-usage.tsv）。 */
     external fun recordPanelUse(userDir: String, item: String)
 
@@ -247,6 +276,15 @@ internal object Native {
 
     /** 词库页：按 [request]（`{import}` 或 `{remove}` 的 JSON，都不带只列）先导入或删除再列，回领域词库、导入的词库与一句结果；出错返回 null。 */
     external fun dictionaries(dataDir: String, userDir: String, request: String): String?
+
+    /**
+     * 词库页「可下载的」两组：按 [request]（`{fetch}`、`{download}`、`{cancel}`、`{remove}` 的 JSON，都不带只报进度）
+     * 取清单、开始或取消下载、删掉装好的，回清单、每本的状态与刚装好的；出错返回 null。下载在后台线程，这里马上返回。
+     */
+    external fun downloads(userDir: String, request: String): String?
+
+    /** 学习语言 [language]（代码，如 `ja`）有没有释义表（随包的或下载的）；首页据此提示去下载。 */
+    external fun hasGlossary(dataDir: String, userDir: String, language: String): Boolean
 
     /** 识别出的一段文字上屏（Core 转繁体、记历史与统计），回一帧。 */
     external fun commitVoice(handle: Long, text: String): String?
@@ -272,4 +310,230 @@ internal object Native {
 
     /** 识别的一件事（`{kind, text}`，kind 是 partial / final / error）；没有为 null。 */
     external fun pollVoice(handle: Long): String?
+
+    /** 创建全自绘移动端键盘句柄（`qingjian-mobile`）；失败返回 0。 */
+    external fun mobileCreate(
+        dataDir: String,
+        userDir: String,
+        widthPt: Float,
+        heightPt: Float,
+        scale: Float,
+        fullWidthPunct: Boolean,
+        heightPercent: Int,
+        dark: Boolean,
+        mode: Int,
+    ): Long
+
+    external fun mobileDestroy(handle: Long)
+
+    /** 当前画布像素尺寸，打包为 `(width << 32) | height`。 */
+    external fun mobileSize(handle: Long): Long
+
+    external fun mobileResize(
+        handle: Long,
+        widthPt: Float,
+        heightPt: Float,
+        scale: Float,
+        fullWidthPunct: Boolean,
+        heightPercent: Int,
+    )
+
+    external fun mobileSetAppearance(handle: Long, themeId: String, dark: Boolean)
+
+    external fun mobileSetReturnLabel(handle: Long, label: String)
+
+    external fun mobileSetTraditional(handle: Long, enabled: Boolean)
+
+    external fun mobileSetMode(handle: Long, mode: Int): Boolean
+
+    external fun mobileSetOptions(handle: Long, optionsJson: String): Boolean
+
+    external fun mobileSetShuangpin(handle: Long, scheme: String, rawPreedit: Boolean, showHints: Boolean): Boolean
+
+    external fun mobileSetWubi(handle: Long, mixed: Boolean, clearOnEmpty: Boolean): Boolean
+
+    external fun mobileSetEnglishCandidates(handle: Long, enabled: Boolean)
+
+    external fun mobileSetGestureConfig(
+        handle: Long,
+        flickSymbols: Boolean,
+        flickClear: Boolean,
+        spaceCursor: Boolean,
+        swipeInput: Boolean,
+    )
+
+    external fun mobileSetDeleteGestures(
+        handle: Long,
+        flickDeleteLine: Boolean,
+        flickDeleteWord: Boolean,
+        byCharChinese: Boolean,
+        byCharEnglish: Boolean,
+    )
+
+    external fun mobileSetLanguage(
+        handle: Long,
+        language: String,
+        partner: String,
+        keepChinese: Boolean,
+    ): Boolean
+
+    external fun mobileSetLayoutPrefs(
+        handle: Long,
+        leftThumb: Boolean,
+        longPressUpper: Boolean,
+    )
+
+    external fun mobileSetToolbar(handle: Long, csv: String?)
+
+    external fun mobileSetQuickToggles(
+        handle: Long,
+        haptic: Boolean,
+        keyPopup: Boolean,
+        fullscreenAdapt: Boolean,
+        keepChinese: Boolean,
+    )
+
+    external fun mobileSetGameKeyboard(handle: Long, state: Int)
+
+    external fun mobileSettle(handle: Long): Boolean
+
+    external fun mobileVoiceHoldFallback(handle: Long): Boolean
+
+    external fun mobileIsResizing(handle: Long): Boolean
+
+    external fun mobileOnResizeDrag(handle: Long, deltaPx: Float, done: Boolean): Boolean
+
+    external fun mobileRefreshClipboard(handle: Long): Boolean
+
+    external fun mobileReloadPhrases(handle: Long): Boolean
+
+    external fun mobileSetVoiceHoldSpace(handle: Long, enabled: Boolean)
+
+    external fun mobileOpenVoicePanel(handle: Long, holding: Boolean, actionLabel: String)
+
+    external fun mobileCloseVoicePanel(handle: Long)
+
+    external fun mobilePushVoiceLevel(handle: Long, level: Float): Boolean
+
+    external fun mobileSetVoiceRecognizing(handle: Long, recognizing: Boolean): Boolean
+
+    external fun mobileSetInputContext(
+        handle: Long,
+        directInput: Boolean,
+        plainPunctuation: Boolean,
+        privateInput: Boolean,
+        numbers: Boolean,
+    )
+
+    external fun mobileSetHasSelection(handle: Long, hasSelection: Boolean): Boolean
+
+    external fun mobileSetToolsReplaced(handle: Long, replaced: Boolean): Boolean
+
+    external fun mobileAcceptsInlineSuggestions(handle: Long): Boolean
+
+    external fun mobileHasOpenPanel(handle: Long): Boolean
+
+    external fun mobileClosePanel(handle: Long): Boolean
+
+    external fun mobileOpenClipboardPanel(handle: Long, phrasesFirst: Boolean)
+
+    external fun mobileOpenFunctionsPanel(handle: Long, tab: Int)
+
+    external fun mobileSetNativeChoicePopup(handle: Long, enabled: Boolean)
+
+    external fun mobileChoicePopupJson(handle: Long): String?
+
+    /** 投递触摸事件，返回打包后的 64 位结果（bit0=haptic, bit1=render, bit2=cmds, high32=nextTickMs）。 */
+    external fun mobileOnTouch(
+        handle: Long,
+        pointerId: Int,
+        phase: Int,
+        x: Float,
+        y: Float,
+        timeMs: Long,
+    ): Long
+
+    external fun mobileOnTick(handle: Long, nowMs: Long): Long
+
+    /** 取出下一条宿主命令（`C:<text>` / `B:<count>` / `N` / `G`），空返回 null。 */
+    external fun mobileNextCommand(handle: Long): String?
+
+    /** 读取当前组句的拼音/假名串（不在组句返回 null，供同步输入框 inline composing）。 */
+    external fun mobilePreedit(handle: Long): String?
+
+    /** 脏矩形渲染并经 `AndroidBitmap_lockPixels` 零拷贝直写进 `bitmap`，脏区 `[x, y, w, h]` 填入 `outDirty`。 */
+    external fun mobileRenderToBitmap(
+        handle: Long,
+        bitmap: android.graphics.Bitmap,
+        outDirty: IntArray,
+    ): Boolean
+
+    /** API 29+ 双缓冲 `HardwareBuffer` 零拷贝直写；返回 `1` 已写、`0` 无变化、`-1` 失败需降级。 */
+    external fun mobileRenderToHardwareBuffer(
+        handle: Long,
+        hardwareBuffer: android.hardware.HardwareBuffer,
+        extraX: Int,
+        extraY: Int,
+        extraW: Int,
+        extraH: Int,
+        outDirty: IntArray,
+    ): Int
+
+    external fun mobileReset(handle: Long)
+
+    external fun mobileSetTextScales(handle: Long, textScale: Float, keyTextScale: Float)
+
+    external fun mobileSetClipboardLimit(handle: Long, limit: Int)
+
+    external fun mobileSetCodeHighlight(handle: Long, enabled: Boolean)
+
+    external fun mobileClipboardImagesJson(handle: Long): String?
+
+    external fun mobileCommitVoice(handle: Long, text: String): String?
+
+    external fun mobileSetCloud(handle: Long, settingsJson: String?): Boolean
+
+    external fun mobileSetGlossFill(handle: Long, settingsJson: String?): Boolean
+
+    external fun mobileSetMetered(handle: Long, metered: Boolean)
+
+    external fun mobileSetSurrounding(handle: Long, before: String, after: String)
+
+    external fun mobilePredictionActive(handle: Long): Boolean
+
+    external fun mobilePollPrediction(handle: Long): Boolean
+
+    external fun mobileSetCodeInputMode(handle: Long, enabled: Boolean)
+
+    external fun mobileOfferUndoClear(handle: Long, text: String)
+
+    external fun mobileSetBeforeBackspace(handle: Long, text: String?)
+
+    external fun mobileApplyDeleteLine(handle: Long, remaining: String): String?
+
+    external fun mobileApplyDeleteWord(handle: Long, remaining: String): String?
+
+    external fun mobileApplyDeleteDragStep(handle: Long, remaining: String): String?
+
+    external fun mobileFinishDeleteDrag(handle: Long, nowBeforeCursor: String): Boolean
+
+    external fun mobileComplete(handle: Long, beforeCursor: String): Boolean
+
+    external fun mobileSetContacts(handle: Long, contactsJson: String, details: Boolean): Int
+
+    external fun mobileMemoryWarning(handle: Long)
+
+    /** 导出当前画面无障碍节点 JSON（TalkBack 按需查询）。 */
+    external fun mobileAccessibilityNodes(handle: Long): String?
+
+    /** 运行 M2 实机基准（真实词库 + `AndroidBitmap_lockPixels` 零拷贝贴屏），返回指标文本。 */
+    external fun mobileBench(
+        dataDir: String,
+        userDir: String,
+        widthPt: Float,
+        heightPt: Float,
+        scale: Float,
+        dark: Boolean,
+        bitmap: android.graphics.Bitmap,
+    ): String?
 }

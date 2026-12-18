@@ -37,19 +37,20 @@ if ($Sign) {
 
 # 0) 产品数据缺一样就停：与 .iss 的 [Files] 一致，免得编译几分钟后才在 iscc 那步报错，
 #    更免得少了码表的包照样能装（以前它标了 skipifsourcedoesntexist，缺了也悄悄打包）。本地整句模型不随包。
-python (Join-Path $Repo 'tools\release\models-fetch.py')
+python (Join-Path $Repo 'tools\release\models-fetch.py') --platform windows
 if ($LASTEXITCODE -ne 0) { throw "取随包模型失败（退出码 $LASTEXITCODE）" }
 python (Join-Path $Repo 'tools\release\dicts-fetch.py')
 if ($LASTEXITCODE -ne 0) { throw "取随包词库失败（退出码 $LASTEXITCODE）" }
 $data = @(
     'data\generated\dict.qj',
-    'data\generated\lm.qj',
+    'data\generated\zhangju-full.qjm',
     'data\generated\glossary-en.qj',
     'data\generated\glossary-zh.qj',
     'data\generated\english.qj',
     'data\generated\english-ipa.qj',
     'data\generated\vietnamese.qj',
     'data\generated\vietnamese-chinese.qj',
+    'data\generated\reigns.tsv',
     'data\generated\dicts\idioms.qj',
     'data\generated\dicts\general.qj',
     'data\generated\schemes\wubi86.qj',
@@ -65,6 +66,12 @@ if (-not $SkipBuild) {
     Write-Host '构建 release 产物…' -ForegroundColor Cyan
     Push-Location $Repo
     try {
+        # 构建标识进设置程序的「关于」页与诊断信息：git 短哈希（工作区有改动加 +）与日期，与 macOS 的 bundle.sh 一致
+        $build = (git rev-parse --short HEAD 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $build) {
+            if (git status --porcelain 2>$null) { $build = "$build+" }
+            $env:QINGJIAN_BUILD = "$build · $(Get-Date -Format yyyy-MM-dd)"
+        }
         cargo build --release --locked -p qingjian-windows-server -p qingjian-windows-tsf -p qingjian-settings -p qingjian-clipboard-app -p qingjian-windows-settings
         if ($LASTEXITCODE -ne 0) { throw "cargo build 失败（退出码 $LASTEXITCODE）" }
         cargo build --release --locked -p qingjian-windows-tsf --target i686-pc-windows-msvc

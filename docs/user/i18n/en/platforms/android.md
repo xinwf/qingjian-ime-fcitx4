@@ -21,6 +21,8 @@ The 试一试 (Try it) box on the home screen lets you try typing right away.
 - Pressing the 中英 key switches between Chinese and another language, and the small text in the key's corner is the language it will switch to; long-press it to choose another language.
 - On the 9-key keypad, the column on the left lists the pinyin that share the keys while you type; tap one to fix that syllable. When you're not typing, it holds common punctuation, so the 9-key bottom row has no separate comma and period keys and the space bar is wider.
 - Tap Shift once to capitalize only the next letter; tap it twice quickly to lock capitals, and once more to unlock. The Shift key is lit for a single capital, and lit with a small dot at its top right when locked.
+- While typing Chinese on the full keyboard or Shuangpin (the pinyin line has text), the Shift key turns into 分词 (split): tap it to split adjacent syllables, like the 1 key on the 9-key layout. When you're not typing it is Shift as usual.
+- In Shuangpin and Wubi, when you're not typing, tap Shift then U / V to start asking about a character / a calculation instead of committing a capital letter.
 - 123 opens the number keyboard; 符 on the Chinese keyboard opens categorized symbols, and !?# on the English keyboard opens a page of common symbols.
 - Input fields for phone numbers, numbers, dates and times open the number keyboard directly; 返回 (Back) still switches to letters, and moving to another field brings back the keyboard you had.
 - The digit or symbol in a key's corner: swipe up on the key to commit it (the 9-key keypad gives digits), with no need to long-press. On the Chinese keyboard, marks like `;` `?` `!` follow the 中文标点 (Chinese punctuation) setting and come out full-width. Only the direction counts: up and to the left or right works, even past the key's edges, and you always get the key you pressed; sideways, downward or curving swipes don't count. Turn it off under 设置 → 键盘 → 手势 → 上滑输入 (Settings → Keyboard → Gestures → Swipe up for symbols); on by default.
@@ -45,7 +47,7 @@ The 试一试 (Try it) box on the home screen lets you try typing right away.
 - Candidates that can be deleted (words you've created, words learned, English words) have an extra 删除 (Delete) at the end of the bubble: it deletes a word you created, or clears the learning records for that word. For a candidate with no gloss, the bubble only has 删除, and you need to slide up into the bubble to select it.
 - The ⌄ at the right end of the candidate bar expands all candidates; tap 单字 (Single) at the top to list only single characters, and tap 全部 (All) or collapse to see everything again.
 - With 设置 → 词库 → 通讯录 (Settings → Dictionaries → Contacts) on, typing a name's pinyin or initials brings people from your contacts onto the first page, marked with a small person icon; after you commit a name, the candidate bar offers that person's phone numbers and email addresses, committed only when tapped and gone as soon as you keep typing; pressing delete or 重输 (Clear) then only dismisses them and leaves the committed name alone.
-- When you pick a stretch of pinyin in several steps, the words picked first stay in the input box and the whole stretch is committed together once done; if you pick wrong, the delete key undoes the last pick so you can pick again. Enter commits them together with the remaining pinyin as typed. If you don't want this, turn off 分次选词先不上屏 (Keep partial picks until done) under 设置 → 输入 (Settings → Input).
+- When you pick a stretch of pinyin in several steps, the words picked first stay in the input box and the whole stretch is committed together once done; if you pick wrong, the delete key undoes the last pick so you can pick again. Enter commits them together with the remaining pinyin as typed. If you don't want this, turn off 整段确认后上屏 (Commit split selections together) under 设置 → 输入 (Settings → Input).
 - After you pick a word, the candidate bar offers words likely to follow it (一起 or 都 after 我们), first the ones you usually type next, then common pairings; tap one to commit it, and the next batch follows, so you can keep tapping.
   Space, Enter, digits and punctuation work as usual and never pick a suggestion; they go away as soon as you keep typing or move the cursor. Turn this off under 设置 → 输入 → 上屏后联想 (Settings → Input → Suggest the next word); on by default.
 
@@ -93,3 +95,11 @@ When you play a game in landscape, the normal keyboard covers almost the whole s
 ## Not yet supported
 
 Offline on-device speech recognition, custom themes.
+
+## Autofill and verification codes
+
+On Android 11 and later, compatible password managers show autofill suggestions as capsules in the middle of the toolbar. They temporarily replace the tool buttons; swipe left or right to see more. The Qingjian menu and hide-keyboard button remain available at the ends. Tap a suggestion to let Android fill the fields. The app and password manager must also support inline autofill.
+
+When Settings → Clipboard → Verification codes → Suggest copied codes is enabled, copied verification codes and TOTP codes appear in the toolbar for ordinary text and numeric fields, independently of clipboard history recording. Sensitive copies show only “Paste verification code” until tapped. A consumed copy is not offered again; replacing the clipboard or two minutes passing clears it. Password, private, email and URL fields are excluded.
+
+Copied-code suggestions are off by default. While disabled, clipboard history follows its existing rules. When both history recording and code suggestions are off, Qingjian does not read the system clipboard. With suggestions enabled, text explicitly labeled as a verification code stays out of history; standalone numbers such as years and amounts, including grouped digits, still follow your history setting. Content marked sensitive by the system is always excluded from history. Qingjian does not read SMS messages or notifications or request access to them.

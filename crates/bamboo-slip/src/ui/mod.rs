@@ -19,11 +19,12 @@ mod response;
 mod scroll;
 mod searchable;
 mod state;
+mod window_region;
 
 pub use builder::Ui;
 pub use cursor::Cursor;
 pub use elements::Elements;
-pub use event::{Event, KeyCode, KeyPress, Modifiers, TextInput};
+pub use event::{Event, KeyCode, KeyPress, Modifiers, TextInput, TouchEvent, TouchPhase};
 pub use interact::Interact;
 pub use interaction::Interaction;
 pub use key::Key;
@@ -32,3 +33,6 @@ pub use scroll::ScrollExtent;
 pub(crate) use scroll::ScrollbarTrack;
 pub use searchable::Searchable;
 pub use state::ElementState;
+#[cfg(all(feature = "host", any(target_os = "windows", test)))]
+pub(crate) use window_region::WindowHit;
+pub use window_region::WindowRegion;

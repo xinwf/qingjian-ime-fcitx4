@@ -20,13 +20,13 @@ The core dictionary includes 36,000 rare characters (extended characters outside
 
 ## Downloading dictionaries
 
-设置 → 词库 → 下载 (Settings → Dictionaries → Download) lists the dictionaries and glossaries you can download from the Qingjian dictionary repository; 词库 ｜ 释义表 (Dictionaries | Glossaries) at the top switches between the two; dictionaries are grouped by language when there is more than one. Each shows a description, its author, size and license; click an author's name, when it is a link, to open their homepage. Ones put together by others are marked 第三方 (Third-party) next to the name.
-The list is fetched once when Settings opens; when offline, the last list fetched is shown, with the time it was fetched above it. Click 刷新 (Refresh) to fetch it again. 下载 (Download) installs a dictionary into your data folder; it then appears under 我的词库 (My dictionaries) alongside imported ones, turned on by default; its checkbox turns it on or off, and it can be removed.
-When the repository has a newer version, the button changes to 更新 (Update). If you start several downloads, they run one after another; the ones waiting show 排队中 (Queued) and can be cancelled.
+The lower part of 设置 → 词库 (Settings → Dictionaries) lists the dictionaries and glossaries you can download from the Qingjian dictionary repository. On macOS and Windows they are in two sections, 可下载的词库 (Dictionaries to download) and 可下载的释义表 (Glossaries to download); on Linux, 词库 ｜ 释义表 (Dictionaries | Glossaries) at the top switches between the two; dictionaries are grouped by language when there is more than one. Each shows a description, its author, size and license; click an author's name, when it is a link, to open their homepage. Ones put together by others are marked 第三方 (Third-party) next to the name.
+The list is fetched once when Settings opens; when offline, the last list fetched is shown, with the time it was fetched above it. Click 刷新 (Refresh) to fetch it again. 下载 (Download) installs a dictionary into your data folder; it then appears under 我的词库 (My dictionaries) alongside imported ones, turned on by default; it can be turned on or off there, and removed.
+In the download list an installed one says ✓ 已安装 (Installed) (not on Linux), with 删除 (Delete) next to it, which needs two clicks; when the repository has a newer version, 更新 (Update) appears as well. If you start several downloads, they run one after another; the ones waiting show 排队中 (Queued) and can be cancelled.
 
 When you upgrade from an older version, the domain dictionaries that used to ship with Qingjian and that you had turned on, plus the glossary your learning language uses, are downloaded again one by one the next time you open Settings, so things work as they did before the upgrade.
 
-Entries under 释义表 (Glossaries) are the tables behind the glosses beside candidates (learning languages such as Japanese or Spanish, and the Chinese beside English candidates). Once downloaded, the input method switches to them without a restart. They don't appear under 我的词库 (My dictionaries), and a downloaded table takes precedence over the bundled one for the same language.
+Glossaries are the tables behind the glosses beside candidates; the one 候选 → 译文 (Candidates → Glosses) is using is marked 当前译文语言 (Current translation language) (learning languages such as Japanese or Spanish, and the Chinese beside English candidates). Once downloaded, the input method switches to them without a restart. They don't appear under 我的词库 (My dictionaries), and a downloaded table takes precedence over the bundled one for the same language.
 ## Automatic phrases
 
 Settings → Input → Automatic Wubi phrases provides a learning switch and a maximum length of 2–10 Chinese characters (default: 4). These settings only control consecutive Wubi phrases, including consecutive Wubi picks in mixed input. They do not change Pinyin or Shuangpin learning rules.
@@ -36,7 +36,7 @@ Settings → Input → Automatic Wubi phrases provides a learning switch and a m
 - Punctuation, English, raw commits, focus changes and edits interrupt Wubi phrase formation. Mixed input keeps Pinyin readings separate from Wubi codes.
 - Turning automatic phrases off keeps learned words and frequency-based ranking. Disabling learning or using private input prevents new phrase learning.
 
-Custom code schemes must explicitly declare compatible Wubi phrase rules. These controls are available on macOS and Windows; Linux has not integrated shape-based input yet, so they are hidden there. Android uses the same learning rules; its settings do not yet offer separate automatic-phrase controls.
+Custom code schemes must explicitly declare compatible Wubi phrase rules. These controls are available on macOS, Windows and Linux. Android uses the same learning rules; its settings do not yet offer separate automatic-phrase controls.
 
 ## Importing your own dictionaries
 
@@ -72,19 +72,29 @@ Each line of a Wubi dictionary is "word, code, frequency", separated by tabs; th
 - Imported words are used together with the bundled Wubi code table; you don't need to replace the whole table. Words with the same code are ranked by frequency, so give your words a higher frequency if you want them first.
 - The dictionary belongs to the scheme selected under 设置 → 输入 → 形码 (Settings → Input → Shape-based) when you import it (Wubi, if shape-based input is off). It's inactive under other shape-based schemes and works again when you switch back.
 - The list shows the scheme name after the dictionary name, for example 我的五笔词（五笔（86））, and it can be turned on, off and removed like a pinyin dictionary.
-- Supported on macOS and Windows; Linux and Android can't import Wubi dictionaries yet.
+- Supported on macOS, Windows and Linux; Android can't import Wubi dictionaries yet. Imports, edits and deletions take effect within about a second on Linux.
 
 ## Blocked words
 
-Imported dictionaries sometimes drag in words you never want to see — some third-party packs fill brand words like "搜狗" with a very high frequency, so even a typo like `sougo` puts them on the first page. One line in the config file drops them:
+Imported dictionaries sometimes drag in words you never want to see, often with frequencies so high that a typo or two still puts them on the first page. Add them to the blocked words and they stop showing up as candidates.
+
+The easiest way is in Settings:
+
+- Right-click a candidate and pick "Block this word" (both the Windows and the macOS candidate window)
+- In "Settings → Dictionaries → Blocked words", type into "New blocked word" at the top and press Return; the words already blocked are listed below it, newest first, each with "Remove"
+
+You can also edit the config file and add one line under `[dictionaries]`:
 
 ```toml
 [dictionaries]
-blocked = ["搜狗"]
+blocked = ["优惠券"]
 ```
 
-Matching is by **substring**: blocking "搜狗" also removes "搜狗拼音", "搜狗输入法" and the rest.
-Custom phrases are left alone — those are your own text.
+Matching is by **substring**: blocking "优惠券" also hides "优惠券领取", "优惠券代码" and so on.
+Custom phrases are left alone — those are your own text. Save the file and the input method reloads it within about a second; no restart needed.
 
-Save the file and the input method reloads it within about a second; no restart needed. There is no
-setting page for this yet, so edit the config file for now. Supported on macOS, Windows and Linux; not yet on Android.
+"Block this word" is offered only for words that come from a dictionary, and only for Chinese candidates of
+**three or more characters**: single characters and two-character words are far too common to lose to a
+mis-click; add those in Settings by hand. User words and custom phrases are your own text and blocked words don't touch them.
+
+Settings and the config file work on Windows, macOS and Linux; "Block this word" is only in the Windows and macOS candidate windows. Android doesn't support blocked words yet.

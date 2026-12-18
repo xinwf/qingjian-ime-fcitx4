@@ -51,6 +51,11 @@ pub struct InputSettings {
     #[serde(default)]
     pub predict: Option<KeyCombo>,
 
+    /// 朗读当前高亮候选的快捷键（`[shortcut] pronounce`，缺省不绑定）。
+    /// DLL 只在组句时转发；带 Alt 的组合另走 TSF 保留键。旧 Server 不带时按关处理。
+    #[serde(default)]
+    pub pronounce: Option<KeyCombo>,
+
     /// 英文候选旁显示音标（`[general] show_english_pronunciation`）。
     ///
     /// 音标本身由 Core 填进 `Candidate::reading`，DLL 只是按这个开关决定画不画：
@@ -58,12 +63,43 @@ pub struct InputSettings {
     /// 「这次的 reading 是不是英文音标、该不该用淡色」。旧 Server 不带时按关处理。
     #[serde(default)]
     pub show_english_pronunciation: bool,
+
     /// 组句中切换单字模式的快捷键（`[shortcut] single_chars`）；旧 Server 没有这项，DLL 就不吃它。
     #[serde(default)]
     pub single_chars: Option<KeyCombo>,
     /// 组句中按词跳的快捷键（`[shortcut] next_word`）；旧 Server 没有这项，DLL 就不吃它。
     #[serde(default)]
     pub next_word: Option<KeyCombo>,
+
+    /// 组句中按音节首字母跳光标（`[shortcut] syllable_jump`）；旧 Server 没有这项，DLL 就不吃它。
+    #[serde(default)]
+    pub syllable_jump: bool,
+
+    /// 候选字号（点，`[general] candidate_font_size`）；0 为用主题的。TSF 进程内候选窗
+    /// （系统界面宿主里那扇）按它建字体，否则那里只能看到主题缺省字号。
+    #[serde(default)]
+    pub candidate_font_size: crate::config::FontSize,
+
+    /// 译文字号（点，`[general] annotation_font_size`）；0 为用主题的。
+    #[serde(default)]
+    pub annotation_font_size: crate::config::FontSize,
+
+    /// 候选字字重（`[general] candidate_font_weight`，100–900）；`None` 用主题的。
+    #[serde(default)]
+    pub candidate_weight: Option<u16>,
+
+    /// 竖排窗口在光标上方时倒着排（`[general] vertical_reverse_above`）。
+    #[serde(default)]
+    pub reverse_above: bool,
+
+    /// 是否允许 DLL 写排查日志（`[general] log_level = "debug"` 时开启，缺省关）。
+    /// 缺省关着时不落盘 `tsf.<日期>.log`，需要排查时切到调试级别热生效。
+    #[serde(default)]
+    pub tsf_log: bool,
+
+    /// 当前是否处于大千注音方案：DLL 据此放行 `Ctrl + , . ; / ' -` 给 Server 输出标点（#397）。
+    #[serde(default)]
+    pub zhuyin: bool,
 }
 
 fn english_candidates_default() -> bool {
@@ -82,9 +118,17 @@ impl Default for InputSettings {
             toggle_traditional: None,
             english_candidates: true,
             predict: None,
+            pronounce: None,
             show_english_pronunciation: false,
             single_chars: None,
             next_word: None,
+            syllable_jump: false,
+            candidate_font_size: crate::config::FontSize::default(),
+            annotation_font_size: crate::config::FontSize::default(),
+            candidate_weight: None,
+            reverse_above: false,
+            tsf_log: false,
+            zhuyin: false,
         }
     }
 }
@@ -100,6 +144,7 @@ mod tests {
             predict: Some(KeyCombo::PREDICT_DEFAULT),
             single_chars: Some(KeyCombo::SINGLE_CHARS_DEFAULT),
             next_word: Some(KeyCombo::NEXT_WORD_DEFAULT),
+            syllable_jump: true,
             ..InputSettings::default()
         };
         let mut wire = serde_json::to_value(input).unwrap();
@@ -110,10 +155,12 @@ mod tests {
         wire.as_object_mut().unwrap().remove("predict");
         wire.as_object_mut().unwrap().remove("single_chars");
         wire.as_object_mut().unwrap().remove("next_word");
+        wire.as_object_mut().unwrap().remove("syllable_jump");
         let old = serde_json::from_value::<InputSettings>(wire).unwrap();
         assert_eq!(old.predict, None);
         assert_eq!(old.single_chars, None);
         assert_eq!(old.next_word, None);
+        assert!(!old.syllable_jump);
         assert_eq!(old.switch_mode, input.switch_mode);
         assert_eq!(old.english_mode, input.english_mode);
     }
@@ -124,9 +171,11 @@ mod tests {
             serde_json::from_str(r#"{"switch_mode":"shift","english_mode":true}"#).unwrap();
         assert!(old.toggle_traditional.is_none());
         assert!(old.english_candidates);
+        assert!(!old.tsf_log);
         let new = InputSettings {
             toggle_traditional: Some(KeyCombo::TRADITIONAL_DEFAULT),
             english_candidates: false,
+            tsf_log: true,
             ..old
         };
         assert_eq!(
@@ -231,4 +280,18 @@ pub enum ServerMessage {
         /// 请求标识，回时带上。
         request: u64,
     },
+}
+
+impl ServerMessage {
+    /// 回包所属的会话号；每种回包都带。
+    pub fn session_mut(&mut self) -> &mut SessionId {
+        match self {
+            Self::SessionOpened { session, .. }
+            | Self::KeyResult { session, .. }
+            | Self::Committed { session, .. }
+            | Self::Update { session, .. }
+            | Self::ModeSync { session, .. }
+            | Self::RequestSelection { session, .. } => session,
+        }
+    }
 }

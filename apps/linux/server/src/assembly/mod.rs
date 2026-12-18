@@ -5,6 +5,7 @@ mod language_model;
 mod spec;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Instant;
 
 use qingjian_core::{EmojiTable, Engine, Language};
@@ -16,6 +17,7 @@ use qingjian_translate::{Glossary, LayeredTranslator, PersonalGlossary, download
 
 use crate::error::ServerError;
 
+pub(crate) use self::cloud::CloudServices;
 pub use self::cloud::attach_cloud;
 pub use self::language_model::LanguageModelFiles;
 pub use self::spec::AssemblySpec;
@@ -58,13 +60,20 @@ pub fn assemble(spec: &AssemblySpec) -> Result<Engine, ServerError> {
             engine = engine.with_input_logger(Box::new(InputLog::open(path)));
         }
     }
-    let user_dicts = spec.user.as_ref().map(UserDirs::extra_dict_dirs);
-    let user_dicts: Vec<&Path> = user_dicts.iter().flatten().map(PathBuf::as_path).collect();
+    let custom_dicts = spec.user.as_ref().map(UserDirs::custom_dicts);
+    let downloaded_dicts = spec.user.as_ref().map(UserDirs::downloaded_dicts);
+    let custom_dirs: Vec<&Path> = custom_dicts.iter().map(PathBuf::as_path).collect();
+    let download_dirs: Vec<&Path> = downloaded_dicts.iter().map(PathBuf::as_path).collect();
     engine.set_extra_dictionaries(extra_dictionaries::load(
         spec.bundled_dicts_dir.as_deref(),
-        &user_dicts,
+        &custom_dirs,
+        &download_dirs,
         &spec.dictionaries,
     ));
+    // 随包年号表（qingjian-dicts official/reigns）：启动时读一次，不热加载
+    if let Some(path) = &spec.bundled_reigns {
+        engine.load_reigns(path);
+    }
     engine.set_blocked_words(spec.dictionaries.blocked.clone());
     engine.set_base_words(spec.dictionaries.base);
     if let Some(glossary) = spec
@@ -91,10 +100,14 @@ pub fn assemble(spec: &AssemblySpec) -> Result<Engine, ServerError> {
         let started = Instant::now();
         match files.load() {
             Ok(model) => {
+                let meta = model.metadata();
                 tracing::info!(
+                    name = meta.map_or("raw", |m| m.name.as_str()),
+                    version = meta.map_or("raw", |m| m.version.as_str()),
                     load_ms = started.elapsed().as_millis(),
-                    "language model loaded"
+                    "trigram language model loaded"
                 );
+                engine.set_phrase_model(Some(Arc::clone(&model) as _));
                 engine = engine.with_language_model(Box::new(model));
             }
             Err(error) => {

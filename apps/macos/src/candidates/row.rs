@@ -65,7 +65,11 @@ impl Row {
             .as_ref()
             .filter(|_| english_reading_ipa && candidate.kind == CandidateKind::English)
             .cloned();
-        if let Some(reading) = candidate.reading.as_ref().filter(|_| english_ipa.is_none()) {
+        if let Some(reading) = candidate
+            .reading
+            .as_ref()
+            .filter(|_| candidate.kind != CandidateKind::English)
+        {
             annotation.push((reading.clone(), Tone::Gloss));
         }
         if let Some(translation) = &candidate.translation {
@@ -103,7 +107,7 @@ impl Row {
             annotation.push((reading, Tone::Faint));
         }
         Self {
-            index: (position + 1).to_string(),
+            index: qingjian_platform::slot_label(position),
             text: if matches!(candidate.kind, qingjian_core::CandidateKind::Custom(_)) {
                 qingjian_core::CustomPhrase::preview(&candidate.text, 60)
             } else {
@@ -175,6 +179,22 @@ mod tests {
                 false
             )),
             "develop"
+        );
+    }
+
+    #[test]
+    fn english_reading_is_hidden_when_ipa_switch_is_off() {
+        let mut candidate = candidate_with_gloss();
+        candidate.text = "cargo".to_owned();
+        candidate.kind = CandidateKind::English;
+        candidate.reading = Some("/ˈkɑrˌɡoʊ/".to_owned());
+        assert_eq!(
+            joined(&Row::from_candidate(0, &candidate, true, false, false)),
+            "v. develop"
+        );
+        assert_eq!(
+            joined(&Row::from_candidate(0, &candidate, true, false, true)),
+            "v. develop /ˈkɑrˌɡoʊ/"
         );
     }
 }

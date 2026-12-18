@@ -6,9 +6,11 @@ mod clipboard;
 mod config;
 mod fields;
 mod library;
+mod navigation;
 mod phrases;
 mod search;
 mod shortcuts;
+mod themes;
 mod transfer;
 mod vocabulary;
 
@@ -20,14 +22,18 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bamboo_slip::{FamilyId, SvgImage, TextEdit, Waker};
+use bamboo_slip::{FamilyId, Key, ParentWindow, SvgImage, TextEdit, Waker};
+use qingjian_download::Downloads;
+use qingjian_download::dicts::DictIndex;
 use qingjian_platform::{Appearance, Config};
 use qingjian_render::{TextSizes, Theme, ThemeLibrary};
 
 use crate::jobs::cloud_test::CloudTest;
-use crate::jobs::dict_index::{DictIndex, Shelf};
-use crate::jobs::download::Downloads;
+use crate::jobs::dict_index::Shelf;
+use crate::jobs::download::{cache_dir, downloads_dir};
+use crate::jobs::export::ExportJob;
 use crate::jobs::import::ImportJob;
+use crate::jobs::model_index::ModelIndex;
 use crate::jobs::restore::Restore;
 use crate::jobs::update_check::UpdateCheck;
 use crate::library::Library;
@@ -54,8 +60,16 @@ pub struct Settings {
 
     pub page: PageId,
 
+    /// 看过的页，工具栏的后退箭头按它倒回去；前进箭头走 `forward`。
+    pub back: Vec<PageId>,
+
+    pub forward: Vec<PageId>,
+
     /// 系统是深色：设置窗口自己跟它走，候选窗「跟随系统」时也按它。
     pub system_dark: bool,
+
+    /// 窗口背后垫了系统材质（macOS 毛玻璃、Windows Mica），配色要在该透的地方留半透明。
+    pub backdrop: bool,
 
     pub previews: RefCell<Previews>,
 
@@ -94,11 +108,16 @@ pub struct Settings {
 
     pub import: ImportJob,
 
+    pub export: ExportJob,
+
     /// 正在下的模型或词库，一次一个。
     pub download: Downloads,
 
     /// 「词库」页从词库仓库取的可下载清单。
     pub dict_index: DictIndex,
+
+    /// 「实验功能」从模型仓库取的模型清单。
+    pub model_index: ModelIndex,
 
     /// 从老版本升上来时要补下的词库，依次下。
     pub restore: Restore,
@@ -109,8 +128,11 @@ pub struct Settings {
     /// 点过一次「删除」、等再点一次确认的下载词库（id）；点了别的就作废。
     pub dict_remove_armed: Option<String>,
 
-    /// 点过一次「删除」、等再点一次确认的模型；点了别的就作废。
-    pub remove_armed: Option<qingjian_platform::LocalModel>,
+    /// 点过一次「删除」、等再点一次确认的模型（id）；点了别的就作废。
+    pub remove_armed: Option<String>,
+
+    /// Windows 原地更新正开着的模型时先临时关掉让后台释放 mmap 句柄，更新取消或失败时再恢复。
+    pub(super) paused_for_update: Option<String>,
 
     /// 开着的短语编辑卡片。
     pub phrase: Option<PhraseEditor>,
@@ -126,8 +148,14 @@ pub struct Settings {
 
     waker: Option<Waker>,
 
+    /// 主窗口句柄：系统文件对话框挂成它的子窗口，防止 Windows 下二级确认框失去归属或卡死。
+    window: Option<ParentWindow>,
+
     /// 「关于」页的数据来源展开着。
     pub sources_open: bool,
+
+    /// Windows 展开着的卡片（`view/parts/branch.rs` 里 `branch` 的 key）；不记进配置，下次打开都收着。
+    pub expanded: Vec<Key>,
 
     pub search: Search,
 
@@ -185,7 +213,10 @@ impl Settings {
             config_error,
             themes,
             page: PageId::Input,
+            back: Vec::new(),
+            forward: Vec::new(),
             system_dark: false,
+            backdrop: false,
             previews: RefCell::new(Previews::new()),
             logo,
             serif: FamilyId::default(),
@@ -194,27 +225,41 @@ impl Settings {
             armed: None,
             notice: None,
             sources_open: false,
+            expanded: Vec::new(),
             fields: HashMap::new(),
             cloud_test: CloudTest::default(),
             update: UpdateCheck::load(),
             recording: None,
             library: Library::scan(),
             import: ImportJob::default(),
-            download: Downloads::default(),
-            dict_index: DictIndex::default(),
+            export: ExportJob::default(),
+            download: Downloads::new(downloads_dir()),
+            dict_index: DictIndex::new(cache_dir()),
+            model_index: ModelIndex::new(cache_dir()),
             restore: Restore::default(),
             dict_shelf: Shelf::default(),
             dict_remove_armed: None,
             remove_armed: None,
+            paused_for_update: None,
             phrase: None,
             stats: None,
             stats_cloud: false,
             vocabulary: None,
             waker: None,
+            window: None,
             search: Search::default(),
             ctrl_space: system_ctrl_space(),
         }
         .with_fields()
+    }
+
+    /// 新建一个挂在设置主窗口下的系统文件对话框。
+    pub(super) fn file_dialog(&self) -> rfd::FileDialog {
+        let dialog = rfd::FileDialog::new();
+        match &self.window {
+            Some(window) => dialog.set_parent(window),
+            None => dialog,
+        }
     }
 
     /// 候选窗该用深色：按「外观」设置，跟随系统时看系统。

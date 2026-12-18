@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 本机原生打 deb：Server、IBus 前端与 Fcitx4 插件都在当前 Debian/Ubuntu 上编，不用容器。
+# 本机原生打 deb：Server、IBus 前端、设置程序与 Fcitx4 插件都在当前 Debian/Ubuntu 上编，不用容器。
 # 给老发行版（本机 glibc 比 build.sh 的容器低）用；只出 deb，不做 rpm / AppImage / 其它平台。
 #
 #   apps/linux/packaging/build-local.sh              两个包：qingjian 与 qingjian-fcitx4-addon
@@ -44,6 +44,12 @@ arch=$(dpkg --print-architecture)
 multiarch=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
 echo "==> 版本 $cargo_version（$deb_version，$arch）"
 
+# 构建标识进设置程序的「关于」页：git 短哈希（工作区有改动加 +）与日期，与 macOS 的 bundle.sh 一致；不是 git 仓库就不设
+if rev=$(git -C "$root" rev-parse --short HEAD 2>/dev/null); then
+  [[ -z "$(git -C "$root" status --porcelain 2>/dev/null)" ]] || rev+='+'
+  QINGJIAN_BUILD="$rev · $(date +%Y-%m-%d)"
+  export QINGJIAN_BUILD
+fi
 echo '==> Rust：Server、IBus 前端与设置程序'
 (cd "$root" && cargo build --release --locked -p qingjian-linux-server -p qingjian-linux-ibus -p qingjian-settings)
 bin="$root/target/release"
@@ -228,7 +234,7 @@ control "$fcitx" qingjian-fcitx4-addon \
   '青简输入法的 Fcitx4 插件、托盘与皮肤' \
   ' 让 Fcitx4 能用青简；引擎在 qingjian 包里。装完重启 Fcitx4（fcitx -r），在配置工具里添加「青简」。
  托盘由 qingjian-tray 提供，在用户会话执行一次 qingjian-tray --setup 禁用 Fcitx4/搜狗自带的托盘模块。
- 另带两套 classic-ui 皮肤（青简绿 / 青简绿·深色），在托盘「皮肤」菜单或 Fcitx 配置 → 外观里选。'
+ 另带五套 classic-ui 皮肤（简白 / 深黑 / 青简绿 / 青简橙 / 青简蓝），在托盘「皮肤」菜单或 Fcitx 配置 → 外观里选。'
 cat > "$fcitx/DEBIAN/postinst" <<'SCRIPT'
 #!/bin/sh
 if [ "$1" = configure ]; then

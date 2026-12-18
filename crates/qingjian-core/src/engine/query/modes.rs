@@ -15,11 +15,38 @@ impl Engine {
         start: Instant,
     ) -> Query {
         let body = scope.strip_prefix(self.modes().expression).unwrap_or(scope);
-        let mut items = if shortcut::is_generated_keyword(body) {
-            self.generated_candidates(body)
-        } else {
-            shortcut::candidates(scope, self.modes().expression, &jiff::Zoned::now())
+        // `vts;` 与 `vts` 等价，`vts;2026-11-05` 按指定日期算：分号后面是参数
+        let mut items = match shortcut::generated_call(body) {
+            Some((keyword, args)) => self.generated_candidates(keyword, args),
+            None => {
+                let now = jiff::ZonedDateTime::now();
+                // 参数位置上打了 `cb`：按剪贴板来源取一份；子模式仍然只看输入法状态，
+                // 不因为开关打开就多认 `vbit:` 这类东西
+                shortcut::candidates_with_modes_and_clipboard(
+                    scope,
+                    self.modes().expression,
+                    &now,
+                    self.expression_sub_modes(),
+                    if self.v_clipboard_cb {
+                        Some(self.clipboard.as_ref())
+                    } else {
+                        None
+                    },
+                    self.reigns.as_ref(),
+                )
+            }
         };
+        // 子模式候选右边那行说明也是中文（「平均数」「降序」）：输出繁体时一起转，
+        // 只动快捷候选，英文候选的音标不碰
+        if self.traditional.is_on() {
+            for item in &mut items {
+                if item.kind == CandidateKind::Shortcut
+                    && let Some(label) = item.reading.as_ref()
+                {
+                    item.reading = Some(self.traditional.convert_remember(label));
+                }
+            }
+        }
         if let Some(candidate) = self.english_word_candidate(scope) {
             items.push(candidate);
         }
@@ -39,6 +66,7 @@ impl Engine {
             pinyin_choices: Vec::new(),
             correction: None,
             aux: None,
+            syllable_aux: Vec::new(),
             held: String::new(),
             timings: Timings {
                 parse: Duration::ZERO,
@@ -81,6 +109,7 @@ impl Engine {
             pinyin_choices: Vec::new(),
             correction: None,
             aux: None,
+            syllable_aux: Vec::new(),
             held: String::new(),
             timings: Timings {
                 parse: Duration::ZERO,
@@ -125,6 +154,7 @@ impl Engine {
             pinyin_choices: Vec::new(),
             correction: None,
             aux: None,
+            syllable_aux: Vec::new(),
             held: String::new(),
             timings: Timings {
                 parse: Duration::ZERO,
@@ -162,18 +192,44 @@ impl Engine {
             None => {
                 // u 开头的英文词不当成问字问题：原样给词，空格可直接上屏
                 let english = self.english_word_candidate(scope);
-                let tail = if english.is_some() {
+                // 英文词归英文词，字照旧跟在后面：`uh` 既是英文的 uh，也是「一」——
+                // 那是笔画输入最基础的入口，不能因为撞上一个英文词就一条字都不给。
+                // `unchanged` 这类长词前面不相干，弱匹配由 `lookup` 的门槛挡着。
+                // 双拼下额外按双拼方案解码部件读音（如小鹤 `Uhoho` → `huohuo` → 炎、`Uujuj` → `shanshan` → 屾），
+                // 同时保留原样全拼与笔画输入（合并去重）。
+                let mut tail = if english.is_some() {
                     scope.to_owned()
                 } else {
                     format!("{prefix}{}", self.marked_rest(body))
                 };
                 let mut items: Vec<Candidate> = english.into_iter().collect();
-                // 英文词归英文词，字照旧跟在后面：`uh` 既是英文的 uh，也是「一」——
-                // 那是笔画输入最基础的入口，不能因为撞上一个英文词就一条字都不给。
-                // `unchanged` 这类长词前面不相干，弱匹配由 `lookup` 的门槛挡着。
-                items.extend(chaizi_candidates(body));
+                let raw_chaizi = chaizi_candidates(body, self.u_stroke_hint);
+                if let Some((decoded_body, marked)) = self.shuangpin_chaizi_decoded(body)
+                    && decoded_body != body
+                {
+                    let decoded_chaizi = chaizi_candidates(&decoded_body, self.u_stroke_hint);
+                    let short_strokes = body.len() <= 2
+                        && body
+                            .bytes()
+                            .all(|b| matches!(b, b'h' | b's' | b'p' | b'n' | b'z'));
+                    let (primary, secondary) = if decoded_chaizi.is_empty() || short_strokes {
+                        (raw_chaizi, decoded_chaizi)
+                    } else {
+                        if items.is_empty() {
+                            tail = format!("{prefix}{marked}");
+                        }
+                        (decoded_chaizi, raw_chaizi)
+                    };
+                    for cand in primary.into_iter().chain(secondary) {
+                        if !items.iter().any(|existing| existing.text == cand.text) {
+                            items.push(cand);
+                        }
+                    }
+                } else {
+                    items.extend(raw_chaizi);
+                }
                 if scope == shortcut::UUID_KEYWORD {
-                    items.extend(self.generated_candidates(shortcut::UUID_KEYWORD));
+                    items.extend(self.generated_candidates(shortcut::UUID_KEYWORD, ""));
                 }
                 (CandidateList { items }, tail)
             }
@@ -194,6 +250,7 @@ impl Engine {
             pinyin_choices: Vec::new(),
             correction: None,
             aux: None,
+            syllable_aux: Vec::new(),
             held: String::new(),
             timings: Timings {
                 parse: start.elapsed(),
@@ -258,11 +315,15 @@ impl Engine {
     }
 
     /// `keyword`（`uuid` / `ts`）的候选：这段组句第一次查时生成，之后反复查都是同一组，换了词才重新生成。
-    fn generated_candidates(&self, keyword: &str) -> Vec<Candidate> {
+    ///
+    /// 缓存键带上参数：`vts` 与 `vts;2026-11-05` 是两组不同的值，不能互相命中。
+    fn generated_candidates(&self, keyword: &'static str, args: &str) -> Vec<Candidate> {
+        let key = format!("{keyword};{args}");
         let mut cache = self.generated_forms.borrow_mut();
-        if cache.as_ref().is_none_or(|(cached, _)| cached != keyword) {
-            let forms = shortcut::generated_forms(keyword, &jiff::Zoned::now()).unwrap_or_default();
-            *cache = Some((keyword.to_owned(), forms));
+        if cache.as_ref().is_none_or(|(cached, _)| cached != &key) {
+            let forms = shortcut::generated_forms(keyword, args, &jiff::ZonedDateTime::now())
+                .unwrap_or_default();
+            *cache = Some((key, forms));
         }
         let forms = cache
             .as_ref()
@@ -270,25 +331,70 @@ impl Engine {
             .unwrap_or_default();
         shortcut::as_candidates(forms)
     }
+    /// 双拼问字拆字解码：把 `body` 按当前双拼方案解成全拼部件读音（无分隔串 + 带 `'` 显示串）。
+    /// 至少解出一个完整双拼音节且无断尾时才返回（纯单键/纯声母简拼回退不接管笔画与码点）。
+    pub(in crate::engine) fn shuangpin_chaizi_decoded(
+        &self,
+        body: &str,
+    ) -> Option<(String, String)> {
+        let layout = self.shuangpin.as_deref()?;
+        if body.len() < 2 || !body.chars().all(|c| layout.is_key(c) || c == '\'') {
+            return None;
+        }
+        let decoded = layout.decode_fuzzy(body, &self.fuzzy);
+        if !decoded.tail().is_empty()
+            || decoded.pinyin().is_empty()
+            || !decoded.units().iter().any(|u| u.complete)
+        {
+            return None;
+        }
+        let flat: String = decoded.pinyin().chars().filter(|&c| c != '\'').collect();
+        Some((flat, decoded.marked()))
+    }
 }
 
 /// 问字模式里拆字最多出几个候选（短前缀能命中几千个字）。
 const CHAIZI_LIMIT: usize = 50;
 
 /// 按部件读音、笔画或两者混着找出的字，带上这个字最常见的读音（有声调的标上调号），生僻字也知道怎么念。
-fn chaizi_candidates(keys: &str) -> Vec<Candidate> {
+fn chaizi_candidates(keys: &str, stroke_hint: bool) -> Vec<Candidate> {
     crate::chaizi::lookup(keys, CHAIZI_LIMIT)
         .into_iter()
-        .map(|hit| Candidate {
-            text: hit.ch.to_string(),
-            kind: CandidateKind::Shortcut,
-            syllables: Vec::new(),
-            reading: Some(qingjian_dictionary::marked(
-                hit.reading,
-                crate::zhuyin::tone::usual(hit.ch, hit.reading),
-            )),
-            translation: None,
-            aux_code: None,
+        .map(|hit| {
+            let syllables = if !hit.reading.is_empty()
+                && hit.reading.bytes().all(|b| b.is_ascii_alphabetic())
+            {
+                vec![hit.reading.to_owned()]
+            } else {
+                Vec::new()
+            };
+            Candidate {
+                text: hit.ch.to_string(),
+                kind: CandidateKind::Shortcut,
+                syllables,
+                // 设置里关掉「u 模式笔顺提示」（`[general] u_mode_stroke_hint`）时整行小字都不要。
+                // 笔画打错位的那一批（`Tier::Fuzzy`）旁边给标准笔顺，让用户照着补对；
+                // 那是纯文本，不夹任何标记字符。
+                reading: if !stroke_hint {
+                    None
+                } else if hit.tier == crate::chaizi::Tier::Fuzzy {
+                    crate::chaizi::strokes_of(hit.ch)
+                        .map(str::to_owned)
+                        .or_else(|| {
+                            Some(qingjian_dictionary::marked(
+                                hit.reading,
+                                crate::zhuyin::tone::usual(hit.ch, hit.reading),
+                            ))
+                        })
+                } else {
+                    Some(qingjian_dictionary::marked(
+                        hit.reading,
+                        crate::zhuyin::tone::usual(hit.ch, hit.reading),
+                    ))
+                },
+                translation: None,
+                aux_code: None,
+            }
         })
         .collect()
 }

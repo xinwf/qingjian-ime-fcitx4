@@ -1,6 +1,6 @@
 //! 形码方案：一张码表加上按键规则（满码唯一自动上屏、顶字）。
 //!
-//! 规则只在只用形码时生效：混输下码长以外的字母还要留给拼音，满码时多敲一个键不能当成顶字。
+//! 纯形码与混输分别设置规则；混输缺省不自动上屏或顶字，保留连续拼音输入。
 
 use qingjian_dictionary::CodeTable;
 
@@ -21,8 +21,20 @@ pub struct CodeScheme {
     /// 编码已经满码长时再敲一个字母：先把高亮的候选上屏，这个字母起新的一段编码。
     pub top: bool,
 
+    /// 混输时满码唯一自动上屏，独立于纯形码的 `auto_commit`，缺省关闭。
+    pub mixed_auto_commit: bool,
+
+    /// 混输时形码候选优先，满码后下一字母顶字并开始新编码，缺省关闭。
+    pub mixed_top: bool,
+
     /// 是否声明兼容 86 五笔取码规则，允许用单字全码生成连续上屏词的编码。
     pub wubi_phrases: bool,
+
+    /// 候选旁是否显示形码编码（纯形码与混输均生效，方便学习或反查五笔编码，缺省关闭）。
+    pub show_code: bool,
+
+    /// 纯形码满码空码（敲错全码、无候选）后再敲字母时自动清空错码重起，缺省关闭（避免打断回车输英文）。
+    pub clear_on_empty: bool,
 }
 
 impl CodeScheme {
@@ -34,7 +46,22 @@ impl CodeScheme {
             table,
             auto_commit: false,
             top: false,
+            mixed_auto_commit: false,
+            mixed_top: false,
             wubi_phrases: false,
+            show_code: false,
+            clear_on_empty: false,
+        }
+    }
+
+    /// 给候选标注的形码提示：单字取最长全码，2～10 字词按取码规则生成词码。
+    pub fn hint_code(&self, text: &str) -> Option<String> {
+        let mut chars = text.chars();
+        let first = chars.next()?;
+        if chars.next().is_none() {
+            self.table.full_code(first).map(str::to_owned)
+        } else {
+            self.phrase_code(text)
         }
     }
 

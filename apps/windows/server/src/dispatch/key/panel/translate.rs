@@ -6,6 +6,7 @@
 use qingjian_platform::protocol::KeyEvent;
 
 use crate::dispatch::Router;
+use crate::dispatch::key::shortcut::page_slot;
 use crate::dispatch::key::{Effect, codes};
 
 impl Router {
@@ -35,7 +36,7 @@ impl Router {
             codes::ESCAPE => return Some(self.discard_box()),
             codes::BACK => {
                 if composing {
-                    self.engine.backspace();
+                    self.engine.backspace(false);
                 } else if !self.engine.panel_backspace() {
                     self.close_panel();
                 }
@@ -113,16 +114,18 @@ impl Router {
                 self.pick_highlighted_into_box();
                 return Some(Effect::Changed(None));
             }
-            if let Some(digit) = codes::digit(event) {
+            if let Some(digit) = codes::digit(event)
+                && let Some(slot) = page_slot(digit, self.config.page_size)
+            {
                 let first = self.highlight / self.config.page_size * self.config.page_size;
-                self.pick_into_box(first + digit - 1);
+                self.pick_into_box(first + slot);
                 return Some(Effect::Changed(None));
             }
             if let Some(step) = self.page_step(event) {
                 return Some(self.move_box_highlight(step * page));
             }
         }
-        if c.is_ascii_alphabetic() || (composing && c == '\'') {
+        if c.is_ascii_alphabetic() || (composing && self.config.separator_key == Some(c)) {
             // 拼音照常组句；面板不收起
             return None;
         }

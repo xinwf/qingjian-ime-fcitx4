@@ -12,14 +12,23 @@ pub struct QuerySnapshot {
     /// 拼写纠错是否生效。
     pub corrected: bool,
 
-    /// 候选文本按顺序（只留前面一段，够定位选了第几个）。
+    /// 候选文本按顺序（只留前面一段，够定位选了第几个；已滤掉通讯录隐私名字）。
     pub candidates: Vec<String>,
+
+    /// 实际排在首位的候选是否是通讯录隐私名字：为真时 `candidates[0]` 实为第 2 位，不得把它当成被跳过的首位。
+    pub lead_is_private: bool,
+
+    /// 排在最前的整句（整句或纯汉字生成整句），用来判断上屏的是不是用户另挑的备选整句。
+    pub lead_sentence: Option<String>,
 
     /// 候选顺序经过了神经重排。
     pub rescored: bool,
 
     /// 选词模型排过这页。
     pub choice: Option<ChoiceNote>,
+
+    /// 这次查询的参数位置上有 `cb`：候选里有剪贴板带来的内容，上屏后不进日志（不是用户打的字）。
+    pub clipboard: bool,
 }
 
 impl QuerySnapshot {

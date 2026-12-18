@@ -1,8 +1,8 @@
 //! 本地整句模型（与 Windows Server 的 `dispatch/rescore` 对齐）：后台加载、停键后请求重排、结果到了重建当前布局。
 //!
-//! 按键回调里永远只跑词级模型；模型的意见在停键 80 毫秒后请求、几十毫秒后到，只换候选里的整句候选，
+//! 按键回调里永远只跑词级模型；模型的意见在停键防抖后请求、后台算完直接唤醒主循环，只换候选里的整句候选，
 //! 用户翻过页或动过高亮就不打扰。前文用本会话最近上屏的字（首版不读应用里光标前的文字）。
-//! 节拍由主循环驱动：[`Router::next_tick`] 说下次多久来一次 [`Router::tick`]；插件组句期间每 80 毫秒的 `Poll` 也顺带 tick。
+//! 节拍由主循环驱动：[`Router::next_tick`] 说下次多久来一次 [`Router::tick`]；插件组句期间的 `Poll` 也顺带 tick。
 //! 模型在后台接上时用户正在组句，这一轮也补一次重排。加载在 [`loader`]，进行态在 [`state`]。
 
 mod loader;
@@ -20,6 +20,7 @@ pub(crate) use self::loader::ModelLoader;
 pub(crate) use self::state::RescoreState;
 use super::Router;
 use super::composed::{Composed, marked_parts};
+use super::reload::RESULT_POLL_INTERVAL;
 
 /// 空闲时主循环多久醒一次：到点落盘学习数据。
 const IDLE_TICK: Duration = Duration::from_secs(1);
@@ -51,14 +52,19 @@ impl Router {
         }
     }
 
-    /// 热加载时 `[model]` 变了：开就后台加载，关就卸掉。
-    pub(super) fn apply_model_config(&mut self, config: &LocalModelConfig) {
+    /// 热加载时 `[model]` 或模型目录文件变了：先卸掉旧模型，再按新配置和最新路径加载。
+    pub(super) fn apply_model_config(
+        &mut self,
+        config: &LocalModelConfig,
+        model_path: Option<PathBuf>,
+    ) {
+        self.model_path = model_path;
+        self.model_loader = None;
+        self.engine.set_async_sentence_scorer(None);
+        self.rescore.stop();
         if config.enabled {
             self.load_local_model();
         } else {
-            self.model_loader = None;
-            self.engine.set_async_sentence_scorer(None);
-            self.rescore.stop();
             tracing::info!("本地整句模型已卸载（[model] enabled = false）");
         }
     }
@@ -113,6 +119,11 @@ impl Router {
         }
     }
 
+    /// 后台模型算完结果时的唤醒回调：往主循环投一条 `Work::Wake`，省掉轮询等待。
+    pub fn set_rescoring_wake(&self, wake: qingjian_core::Wake) {
+        self.engine.set_rescoring_wake(Some(wake));
+    }
+
     /// 组句结束 / 换会话：什么都不等了。
     pub(super) fn stop_rescoring(&mut self) {
         self.rescore.stop();
@@ -127,11 +138,16 @@ impl Router {
         }
     }
 
-    /// 主循环下次该多久后来一次 [`Router::tick`]：在等重排就按它的节拍，否则按落盘学习的一秒。
+    /// 等待重排或配置加载时按较短节拍轮询，空闲时一秒检查一次。
     pub fn next_tick(&self) -> Duration {
+        let idle = if self.reload_task.is_some() {
+            RESULT_POLL_INTERVAL
+        } else {
+            IDLE_TICK
+        };
         self.rescore
             .next_deadline()
-            .map_or(IDLE_TICK, |deadline| deadline.min(IDLE_TICK))
+            .map_or(idle, |deadline| deadline.min(idle))
     }
 
     /// 防抖到点就发请求；在等结果就收一次，收到了重查并重建当前布局。
@@ -193,8 +209,13 @@ impl Router {
         layout.set_cloud(cloud);
         (*preedit, *cursor) = marked_parts(&query);
         **spelling = query;
-        // 这次查询可能又记下了一批要打分的（缓存按前文记，前文没变时不会），再来一轮
-        self.schedule_rescoring();
+        // 这次查询又记下了一批要算的（字分布回来后整句变了，或前文在结果回来前换过）：
+        // 用户还停着，不再白等第二轮防抖，直接发起下一轮请求（与 Windows / macOS 对齐）
+        if self.engine.rescoring_pending() && self.engine.request_rescoring() {
+            self.rescore.start_polling();
+        } else {
+            self.schedule_rescoring();
+        }
     }
 }
 

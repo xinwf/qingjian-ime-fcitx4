@@ -217,6 +217,7 @@ fn main() -> ExitCode {
         bundled_dicts_dir: bundled_dicts_dir.clone(),
         dictionaries: config.dictionaries.clone(),
         bundled_codes_dir: bundled_codes_dir.clone(),
+        bundled_reigns: generated(&root, "reigns.tsv"),
         bundled_schemes_dir: dispatch::find_bundled_schemes(&root),
         aux_code: config.aux_code.clone(),
         user: user.clone(),
@@ -230,7 +231,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    engine.set_fuzzy(config.fuzzy);
+    engine.set_fuzzy(config.fuzzy.clone());
     // Windows 端此前漏装 custom_phrases（macOS 端 apply_config 有）；失败只记日志不阻塞启动
     if let Err(error) = engine.set_custom_phrases(config.custom_phrases.clone()) {
         tracing::warn!(%error, "custom phrase config not applied");
@@ -240,13 +241,27 @@ fn main() -> ExitCode {
     engine.set_learning(config.general.learning);
     engine.set_auto_phrase(config.auto_phrase.enabled, config.auto_phrase.max_chars);
     engine.set_mode_keys(config.shortcut.mode);
+    engine.set_aux_mode(config.general.aux_code_mode());
     engine.set_aux_code_key(config.general.aux_code_key(), config.general.page_keys());
+    engine.set_aux_gather_key(
+        config.general.aux_code_gather_key(),
+        config.general.page_keys(),
+    );
     engine.set_aux_keep_empty(config.general.aux_code_keep_empty);
     engine.set_aux_enabled(config.aux_code.enabled);
     engine.set_aux_show(config.general.aux_code_show);
+    engine.set_aux_weighting(config.general.aux_code_weighting);
     engine.set_show_tones(config.general.show_tones);
+    engine.set_u_mode_stroke_hint(config.general.u_mode_stroke_hint);
+    // v 模式的 `cb` 读系统剪贴板；读不到文本时 `cb` 原样当普通参数
+    engine.set_clipboard_source(std::sync::Arc::new(
+        crate::dispatch::clipboard_source::SystemClipboard::system(),
+    ));
+    engine.set_v_mode_clipboard_cb(config.general.v_mode_clipboard_cb);
+    engine.set_calendar_shortcuts_first(config.general.calendar_shortcuts_first);
     engine.set_chinese_first(config.general.chinese_first);
     engine.set_spelling_correction(config.general.spelling_correction);
+    engine.set_zero_initial_abbreviation(config.general.zero_initial_abbreviation);
     engine.set_emoji_limit(usize::from(config.general.emoji.get()));
     engine.set_kaomoji_limit(usize::from(config.general.kaomoji.get()));
     engine.set_symbol_limit(usize::from(config.general.symbols.get()));
@@ -342,9 +357,30 @@ fn main() -> ExitCode {
         "Qingjian Windows Server ready"
     );
 
+    #[cfg(windows)]
+    if let Some(mb) = working_set_mb() {
+        tracing::info!(mb, "process working set");
+    }
+
     let code = serve(router);
     tracing::info!(pid = std::process::id(), ?code, "Server process stopped");
     code
+}
+
+/// 当前进程的工作集（MB），启动后记一条，方便对内存账。
+#[cfg(windows)]
+fn working_set_mb() -> Option<u64> {
+    use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    let mut counters = PROCESS_MEMORY_COUNTERS {
+        cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        ..Default::default()
+    };
+    unsafe {
+        K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, counters.cb)
+            .as_bool()
+            .then_some((counters.WorkingSetSize / (1024 * 1024)) as u64)
+    }
 }
 
 /// 日志目录 `%LOCALAPPDATA%\Qingjian\logs` 给 AppContainer 应用（任务栏搜索 / 设置）写权限：
@@ -373,13 +409,14 @@ fn grant_appcontainer_log_access() {
 /// 起 UI 线程作为候选窗口 / 状态条的输出端（失败退化为不画），再在命名管道上服务到进程结束。
 #[cfg(windows)]
 fn serve(mut router: Router) -> ExitCode {
+    use qingjian_platform::pipe::{LEGACY_PIPE_NAME, UserSid, pipe_name};
     use qingjian_windows_server::ipc::{Work, pipe};
     use qingjian_windows_server::ui::UiHandle;
     grant_appcontainer_log_access();
     // 工人循环的活：各连接的消息 + 状态条、候选窗、符号面板上的操作（UI 线程投进来）。
     let (work_tx, work_rx) = std::sync::mpsc::channel::<Work>();
     let status_events = work_tx.clone();
-    let on_status = Box::new(move |event| {
+    let on_status = std::sync::Arc::new(move |event| {
         let _ = status_events.send(Work::Status(event));
     });
     let clicks = work_tx.clone();
@@ -395,10 +432,20 @@ fn serve(mut router: Router) -> ExitCode {
             router.set_candidate_sink(Box::new(ui.clone()));
             router.set_status_sink(Box::new(ui));
         }
-        Err(error) => tracing::error!(%error, "UI 线程启动失败，将不显示候选框 / 状态条"),
+        Err(error) => {
+            tracing::error!(%error, "UI thread failed to start, no candidate window or status bar")
+        }
     }
-    if let Err(error) = pipe::serve_pipe(pipe::DEFAULT_PIPE_NAME, &mut router, work_tx, work_rx) {
-        tracing::error!(%error, "命名管道服务退出");
+    let name = match UserSid::current().and_then(|me| pipe_name(&me)) {
+        Ok(name) => name,
+        Err(error) => {
+            tracing::error!(%error, "Cannot derive the named pipe name from the user token");
+            return ExitCode::FAILURE;
+        }
+    };
+    let legacy = Some(LEGACY_PIPE_NAME);
+    if let Err(error) = pipe::serve_pipe(&name, legacy, &mut router, work_tx, work_rx) {
+        tracing::error!(%error, "Named pipe service stopped");
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS

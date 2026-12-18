@@ -1,5 +1,5 @@
 //! 轮询定时器：组句期间每隔一小段时间向 Server 拉一次异步结果（云端候选 / 整句补全）；
-//! 没在组句、本线程在前台时，隔几拍向 Server 取一次全局中英模式（别的应用、悬浮状态条可能切过）。
+//! 没在组句、本线程在前台时，隔几拍向 Server 取一次全局中英模式（别的应用、悬浮状态条可能切过），顺带看任务栏深浅变没变。
 //! 云端结果几百毫秒后才回，那时往往没有新按键来「顺手收一次」，所以在 TSF 线程上挂一个 `WM_TIMER`；
 //! 传输仍是一问一答。定时器挂在隐藏的消息窗口上，与按键同在 STA 消息泵上跑。回调上下文在 [`context`]。
 //! 鼠标点候选窗口上屏的文本也是这样拉回来的（Server 不能直接写文档），拉到就开编辑会话写进去。
@@ -25,7 +25,7 @@ use qingjian_platform::protocol::Frame;
 
 use self::context::PollContext;
 use super::composition::{Shared, preedit_string};
-use super::edit::request_update;
+use super::edit::{mouse_screen_rect, request_anchor_retry, request_update};
 use super::log::log;
 use super::service::SharedClient;
 use super::window_class::WindowClass;
@@ -127,10 +127,13 @@ fn poll_once(context: &PollContext) {
     let translating = context.shared.translating();
     if !context.shared.composing() && !translating {
         if tick.is_multiple_of(MODE_SYNC_EVERY) && in_foreground(context) {
+            super::service::on_theme_tick();
             sync_mode(context);
         }
         return;
     }
+    // 上一拍没量到可信光标：本拍补量一次（Firefox 首键的 TS_E_NOLAYOUT、AutoCAD 的屏幕角残片，见 #167）。
+    retry_anchor(context);
     let Ok(mut guard) = context.engine.try_borrow_mut() else {
         return;
     };
@@ -147,6 +150,9 @@ fn poll_once(context: &PollContext) {
                 .shared
                 .candidate_list()
                 .show(&frame, context.shared.last_context().as_ref());
+            // 轮询送来的新帧（云联想补词、整句重排）：进程内候选窗原地重画一次。
+            context.shared.set_last_frame(&frame);
+            context.shared.refresh_remote();
             if frame.symbol_panel {
                 drop(guard);
                 context.shared.follow_frame(&frame);
@@ -168,6 +174,48 @@ fn poll_once(context: &PollContext) {
             *guard = None;
             context.shared.end_composing();
         }
+    }
+}
+
+/// 补报候选窗位置：上一拍报位置时没量到可信矩形，这一拍开只读会话重测。
+/// 一拍最多一次，每键上限由 `Shared::count_anchor_retry` 限制，避免对始终不给光标的宿主空转。
+fn retry_anchor(context: &PollContext) {
+    if !context.shared.anchor_retry() {
+        return;
+    }
+    let Some(document) = context.shared.last_context() else {
+        context.shared.set_anchor_retry(false);
+        return;
+    };
+    if !context.shared.count_anchor_retry() {
+        // 补报用尽仍没量到：报一次鼠标位置兜最后一次，避免这一段始终没有候选窗。
+        context.shared.set_anchor_retry(false);
+        report_mouse_anchor(context);
+        return;
+    }
+    if let Err(error) = request_anchor_retry(
+        &document,
+        context.client_id,
+        context.engine.clone(),
+        context.shared.clone(),
+    ) {
+        log(&format!("补报候选位置被拒: {error}"));
+        context.shared.set_anchor_retry(false);
+    }
+}
+
+/// 补报用尽仍量不到可信矩形：报一次鼠标位置，至少让候选窗出现在最近一次鼠标处
+/// （只有这类宿主才走这条路）。
+fn report_mouse_anchor(context: &PollContext) {
+    let Ok(mut guard) = context.engine.try_borrow_mut() else {
+        return;
+    };
+    let Some(client) = guard.as_mut() else {
+        return;
+    };
+    log("候选锚点 来源=鼠标回退（补报用尽）");
+    if let Err(error) = client.position_candidates(mouse_screen_rect()) {
+        log(&format!("上报候选窗口位置失败: {error}"));
     }
 }
 
@@ -200,7 +248,10 @@ fn follow_panel_preedit(context: &PollContext, frame: &Frame) {
 /// 鼠标点候选窗口上屏：与按键结果一样经异步编辑会话写进文档，剩下的拼音接着组句。
 fn commit_clicked(context: &PollContext, frame: &Frame, commit: String) {
     let Some(document) = context.shared.last_context() else {
-        log(&format!("点击上屏没有上下文，丢弃: {commit:?}"));
+        log(&format!(
+            "clicked commit has no context, dropped {} chars",
+            commit.chars().count()
+        ));
         return;
     };
     // 「只在候选窗口」模式应用里不放行内拼音，与按键路径一致
@@ -209,12 +260,20 @@ fn commit_clicked(context: &PollContext, frame: &Frame, commit: String) {
     } else {
         String::new()
     };
+    context.shared.note_committed(&commit);
     context.shared.follow_frame(frame);
     context
         .shared
         .candidate_list()
         .show(frame, context.shared.last_context().as_ref());
-    log(&format!("点击上屏: {commit:?} preedit={preedit:?}"));
+    context.shared.refresh_remote();
+    if !context.shared.is_private() {
+        log(&format!(
+            "clicked commit: {} chars, preedit_len={}",
+            commit.chars().count(),
+            preedit.chars().count()
+        ));
+    }
     if let Err(error) = request_update(
         &document,
         context.client_id,
@@ -224,7 +283,9 @@ fn commit_clicked(context: &PollContext, frame: &Frame, commit: String) {
         preedit,
         None,
     ) {
-        log(&format!("点击上屏的编辑会话没被受理: {error}"));
+        log(&format!(
+            "edit session for the clicked commit was rejected: {error}"
+        ));
     }
 }
 

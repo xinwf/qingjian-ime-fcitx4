@@ -95,11 +95,19 @@ pub fn init(mtm: MainThreadMarker, info: &BundleInfo) -> Result<(), HostError> {
             .with_vocabulary_tracker(Box::new(vocabulary));
     }
     // 附加词库：随包的领域词库 + 用户导入的、设置里下载的
-    let user_dicts = user_dict_dirs();
-    let user_dicts: Vec<&std::path::Path> = user_dicts.iter().map(PathBuf::as_path).collect();
+    let custom_dicts = paths::dicts_dir();
+    let downloaded_dicts = paths::downloaded_dicts_dir();
+    let custom_dirs: Vec<&std::path::Path> = custom_dicts.iter().map(PathBuf::as_path).collect();
+    let download_dirs: Vec<&std::path::Path> =
+        downloaded_dicts.iter().map(PathBuf::as_path).collect();
+    // 随包年号表（qingjian-dicts official/reigns）：启动时读一次，不热加载
+    if let Ok(path) = paths::resource("reigns.tsv") {
+        engine.load_reigns(&path);
+    }
     engine.set_extra_dictionaries(extra_dictionaries::load(
         paths::bundled_dicts_dir().as_deref(),
-        &user_dicts,
+        &custom_dirs,
+        &download_dirs,
         &settings.config().dictionaries,
     ));
     engine.set_blocked_words(settings.config().dictionaries.blocked.clone());
@@ -119,24 +127,19 @@ pub fn init(mtm: MainThreadMarker, info: &BundleInfo) -> Result<(), HostError> {
         tracing::info!(words = table.len(), "emoji table loaded");
         engine = engine.with_emoji(table);
     }
-    // 语言模型可选：没有就退化成一元词频整句；打包过的 lm.qj 优先
-    let model = if let Ok(packed) = paths::resource("lm.qj") {
-        Some(BigramModel::from_path(&packed)?)
-    } else if let (Ok(unigram), Ok(bigram)) = (
-        paths::resource("lm-unigram.tsv"),
-        paths::resource("lm-bigram.tsv"),
-    ) {
-        Some(BigramModel::from_paths(&unigram, &bigram)?)
-    } else {
-        None
-    };
-    if let Some(model) = model {
+    // 语言模型可选：没有就退化成一元词频整句；随包「含章·章句」三元模型
+    if let Ok(dir) = paths::resources_dir()
+        && let Some(files) = LanguageModelFiles::find(&dir)
+    {
+        let model = files.load()?;
+        let meta = model.metadata();
         tracing::info!(
-            words = model.word_count(),
-            bigrams = model.bigram_count(),
+            name = meta.map_or("raw", |m| m.name.as_str()),
+            version = meta.map_or("raw", |m| m.version.as_str()),
             total_ms = started.elapsed().as_millis(),
-            "language model loaded"
+            "trigram language model loaded"
         );
+        engine.set_phrase_model(Some(std::sync::Arc::clone(&model) as _));
         engine = engine.with_language_model(Box::new(model));
     }
     let window = CandidateWindow::new(mtm);
@@ -152,6 +155,7 @@ pub fn init(mtm: MainThreadMarker, info: &BundleInfo) -> Result<(), HostError> {
     let preferences = PreferencesWindow::new(mtm, &languages, version, &info.build);
     let monitor = PredictMonitor::new(mtm);
     let watch = ConfigWatch::new(mtm);
+    engine.set_rescoring_wake(Some(super::model::rescoring_wake()));
     let mode_switch = ModeSwitch::default();
     let osd = ModeOsd::new(mtm);
     HOST.with(|host| {
@@ -176,6 +180,7 @@ pub fn init(mtm: MainThreadMarker, info: &BundleInfo) -> Result<(), HostError> {
             applied_predict: PredictConfig::default(),
             applied_dictionaries: DictionariesConfig::default(),
             applied_aux_code: None,
+            applied_pair_punctuation: None,
             aux_files: Vec::new(),
             code_word_files: Vec::new(),
             dictionary_files: Vec::new(),
@@ -199,6 +204,10 @@ pub fn init(mtm: MainThreadMarker, info: &BundleInfo) -> Result<(), HostError> {
             punctuation_keys: None,
             predict_keys: KeyCombo::PREDICT_DEFAULT,
             translate_panel_keys: KeyCombo::TRANSLATE_PANEL_DEFAULT,
+            next_word_keys: Some(KeyCombo::NEXT_WORD_DEFAULT),
+            syllable_jump: true,
+            quick_select: QuickSelectKeys::default(),
+            separator_key: Some(ShortcutConfig::SEPARATOR_DEFAULT),
             manual_prediction: None,
             candidate_translation: None,
             translation: None,
@@ -209,7 +218,9 @@ pub fn init(mtm: MainThreadMarker, info: &BundleInfo) -> Result<(), HostError> {
             preedit_mode: PreeditMode::default(),
             translation_pos: true,
             show_english_pronunciation: false,
+            candidate_diff_highlight: true,
             layout: LayoutMode::default(),
+            reverse_above: false,
             horizontal_grid: false,
             grid_page_keys: false,
             highlight_keys: HighlightKeys::default(),
@@ -223,6 +234,9 @@ pub fn init(mtm: MainThreadMarker, info: &BundleInfo) -> Result<(), HostError> {
             rescore: RescoreMonitor::new(mtm),
             model_loader: None,
             applied_model: None,
+            applied_model_stamp: Vec::new(),
+            last_resolved_tier: None,
+            _power_observer: PowerObserver::new(mtm),
             updates: paths::user_dirs().map(|dirs| {
                 qingjian_update::Checker::new(dirs.cache().join(UPDATE_STATE_FILE), version)
             }),

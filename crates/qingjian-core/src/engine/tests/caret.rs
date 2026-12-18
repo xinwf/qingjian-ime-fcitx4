@@ -156,7 +156,7 @@ fn nine_key_backspace_after_the_cursor_unpins_first() {
     let (cursor, marked) = tap(&mut engine, 2);
     assert_eq!(cursor, 2);
     assert!(!marked.chars().any(|c| c.is_ascii_digit()), "{marked}");
-    engine.backspace();
+    engine.backspace(false);
     assert_eq!(engine.composition().text(), "64426");
     assert_eq!(engine.composition().cursor(), 2);
     assert_eq!(engine.nine_key_pinned(), 0);
@@ -168,7 +168,7 @@ fn nine_key_backspace_after_the_cursor_unpins_first() {
         "{after}"
     );
     // 再删光标前的键：剩下的 6 还偏向 n，光标后仍是原来的读法
-    engine.backspace();
+    engine.backspace(false);
     assert_eq!(engine.composition().text(), "6426");
     let query = engine.query().unwrap();
     assert!(
@@ -180,4 +180,117 @@ fn nine_key_backspace_after_the_cursor_unpins_first() {
         query.marked_text().rsplit('\'').next(),
         marked.rsplit('\'').next()
     );
+}
+
+#[test]
+fn jump_to_syllable_moves_before_match_and_cycles() {
+    let words = "我今天\two jin tian\t9000\n想去\txiang qu\t8000\n西安\txi an\t7000\n";
+    let mut engine = Engine::new(Dictionary::parse(words).unwrap());
+    engine.set_input("wojintianxiangquxian");
+    // 音节位置：wo(0) jin(2) tian(5) xiang(9) qu(14) xi(16) an(18)
+    assert_eq!(engine.composition().cursor(), 20);
+
+    // 首次按 x 跳到第一个 x 音节前（xiang）
+    assert!(engine.move_cursor_to_syllable('x'));
+    assert_eq!(engine.composition().cursor(), 9);
+    assert_eq!(engine.composition().scope(), "wojintian");
+    assert_eq!(engine.query().unwrap().candidates.items[0].text, "我今天");
+
+    // 再按一次 x 循环到下一个 x 音节（xi）
+    assert!(engine.move_cursor_to_syllable('x'));
+    assert_eq!(engine.composition().cursor(), 16);
+
+    // 再按一次折回第一个 x 音节（xiang）
+    assert!(engine.move_cursor_to_syllable('x'));
+    assert_eq!(engine.composition().cursor(), 9);
+
+    // 只有一个匹配的音节：重复按仍返回 true（不把按键漏给应用），光标停在原处
+    assert!(engine.move_cursor_to_syllable('q'));
+    assert_eq!(engine.composition().cursor(), 14);
+    assert!(engine.move_cursor_to_syllable('q'));
+    assert_eq!(engine.composition().cursor(), 14);
+
+    // 大写字母同样识别
+    assert!(engine.move_cursor_to_syllable('J'));
+    assert_eq!(engine.composition().cursor(), 2);
+
+    // 没匹配到的字母返回 false，光标不动
+    assert!(!engine.move_cursor_to_syllable('b'));
+    assert_eq!(engine.composition().cursor(), 2);
+}
+
+#[test]
+fn jump_to_syllable_respects_manual_apostrophe_and_shuangpin() {
+    let mut engine = engine();
+    engine.set_input("xi'an");
+    assert!(engine.move_cursor_to_syllable('a'));
+    // 落在手动分隔符之后、an 之前
+    assert_eq!(engine.composition().cursor(), 3);
+
+    // 双拼默认按解出的全拼首字母匹配，也能兜底按双拼首键（如小鹤 v → zh）匹配
+    let mut sp = xiaohe();
+    sp.set_input("kdfave"); // kai(0) fa(2) zhe(4)
+    assert!(sp.move_cursor_to_syllable('z'));
+    assert_eq!(sp.composition().cursor(), 4);
+    assert!(sp.move_cursor_to_syllable('f'));
+    assert_eq!(sp.composition().cursor(), 2);
+    assert!(sp.move_cursor_to_syllable('v'));
+    assert_eq!(sp.composition().cursor(), 4);
+
+    // 英文 / 表达式 / 九宫格模式不触发
+    engine.set_english_mode(true);
+    engine.set_input("hello");
+    assert!(!engine.move_cursor_to_syllable('h'));
+
+    let mut expr = crate::engine::tests::engine();
+    expr.set_input("v1+2");
+    assert!(!expr.move_cursor_to_syllable('v'));
+
+    let mut nk = nine_key();
+    nk.set_input("64426");
+    assert!(!nk.move_cursor_to_syllable('n'));
+}
+
+#[test]
+fn syllable_jump_mask_matches_move_cursor_for_all_letters() {
+    let assert_matches = |engine: &mut Engine| {
+        let mask = engine.syllable_jump_mask();
+        let cursor = engine.composition().cursor();
+        for offset in 0..26u8 {
+            let letter = (b'a' + offset) as char;
+            engine.move_cursor_end();
+            let jumped = engine.move_cursor_to_syllable(letter);
+            let bit = (mask >> offset) & 1 != 0;
+            assert_eq!(bit, jumped, "mask mismatch for letter '{letter}'");
+        }
+        engine.move_cursor_end();
+        let _ = cursor;
+    };
+
+    let words = "我今天\two jin tian\t9000\n想去\txiang qu\t8000\n西安\txi an\t7000\n";
+    let mut full = Engine::new(Dictionary::parse(words).unwrap());
+    assert_eq!(full.syllable_jump_mask(), 0);
+    full.set_input("wojintianxiangquxi'an");
+    assert_matches(&mut full);
+    assert_ne!(full.syllable_jump_mask() & (1 << (b'x' - b'a')), 0);
+    assert_ne!(full.syllable_jump_mask() & (1 << (b'a' - b'a')), 0);
+    assert_eq!(full.syllable_jump_mask() & (1 << (b'b' - b'a')), 0);
+
+    let mut sp = xiaohe();
+    sp.set_input("kdfave"); // kai(k) fa(f) zhe(z/v)
+    assert_matches(&mut sp);
+    sp.set_shuangpin_raw_preedit(true);
+    assert_matches(&mut sp);
+
+    full.set_english_mode(true);
+    full.set_input("hello");
+    assert_eq!(full.syllable_jump_mask(), 0);
+
+    let mut expr = crate::engine::tests::engine();
+    expr.set_input("v1+2");
+    assert_eq!(expr.syllable_jump_mask(), 0);
+
+    let mut nk = nine_key();
+    nk.set_input("64426");
+    assert_eq!(nk.syllable_jump_mask(), 0);
 }

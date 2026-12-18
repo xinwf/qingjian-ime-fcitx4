@@ -34,6 +34,15 @@ impl Settings {
         if Feature::CloudRequestControls.here() {
             self.write("shortcut", "predict", defaults.predict.key_string());
         }
+        if Feature::Pronounce.here() {
+            self.write(
+                "shortcut",
+                "pronounce",
+                defaults
+                    .pronounce
+                    .map_or_else(String::new, |combo| combo.key_string()),
+            );
+        }
         if Feature::TranslatePanel.here() {
             self.write(
                 "shortcut",
@@ -74,6 +83,12 @@ impl Settings {
                 KeyCombo::NEXT_WORD_DEFAULT.key_string(),
             );
         }
+        if Feature::SyllableJump.here() {
+            self.write("shortcut", "syllable_jump", defaults.syllable_jump);
+        }
+        if Feature::PickChar.here() {
+            self.write("shortcut", "pick_char", "");
+        }
         if Feature::CommitKeys.here() {
             self.write(
                 "shortcut",
@@ -82,6 +97,9 @@ impl Settings {
             );
             self.write("shortcut", "commit_raw", defaults.commit_raw.key_string());
         }
+        self.write("shortcut", "select_second", "");
+        self.write("shortcut", "select_third", "");
+        self.write("shortcut", "separator", "'");
         self.recording = None;
     }
 }

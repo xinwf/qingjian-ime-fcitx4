@@ -1,4 +1,5 @@
 use super::Transition;
+use crate::engine::learning::SkippedDelta;
 
 /// 一次「输入串 → 文本」的选择记录：撤销时按它退回 [`crate::Learner::record_choice`]。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,8 +27,16 @@ pub struct LastCommit {
     /// 应用里收到的最后一个字符（上屏译文时是译文的），自动空格按它判断上文。
     pub tail: Option<char>,
 
+    /// 这次选词上屏在屏幕末尾落下的西文词尾（如 `very`、`开发 rust` 的 `rust`、译词 `develop`）；
+    /// 直通字符、标点、原样上屏、快捷 / 自定义短语或汉字结尾时为 `None`。
+    /// 连续选两个英文词时用来判断上文是不是选出来的词，并在应用提供光标前文时核对中间没有空格 / 换行 / Shift 大写 / 退格打断。
+    pub english_tail: Option<String>,
+
     /// 消耗掉的那段拼音（按输入串记选择用的键）。
     pub input: String,
+
+    /// 这次上屏候选的音节；只删了尾部、接着补选同首字母的词时，用来对齐被删掉的那几个音节。
+    pub syllables: Vec<String>,
 
     /// 记过一次选择次数（`Learner::record`）的词；整句上屏没有。
     pub chosen: Option<String>,
@@ -50,6 +59,17 @@ pub struct LastCommit {
 
     /// 整段拼音上屏完时记的「整段 → 合成词」选择，撤销时一并退回。
     pub phrase: Option<BufferPhrase>,
+
+    /// 跳过首位学习词触发的隐式降权（Skip Decay），退格撤销时按差值还原。
+    pub skipped_penalty: Option<SkippedPenalty>,
+}
+
+/// 一次跳过首位触发的隐式降权差值，供退格撤回时精确恢复。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkippedPenalty {
+    pub input: String,
+    pub text: String,
+    pub delta: SkippedDelta,
 }
 
 /// 一段拼音上屏完（分几次选完，或一次选中的短整句）时对整段记的学习，见 `Engine::finish_buffer`。
@@ -72,7 +92,9 @@ impl LastCommit {
             text: text.to_owned(),
             chars: text.chars().count(),
             tail: text.chars().last(),
+            english_tail: None,
             input: String::new(),
+            syllables: Vec::new(),
             chosen: None,
             choice: None,
             transitions: Vec::new(),
@@ -80,6 +102,7 @@ impl LastCommit {
             erased: 0,
             log_id: 0,
             phrase: None,
+            skipped_penalty: None,
         }
     }
 

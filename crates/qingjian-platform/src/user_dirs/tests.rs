@@ -107,7 +107,13 @@ fn downloads_and_cache_go_to_local() {
     write(&root.join("models/zhiyi/model.bin"), "model");
     write(&root.join("update.json"), "{}");
     write(&root.join("user.tsv"), "words");
-    UserDirs::new(root.clone(), local.clone()).prepare();
+    let dirs = UserDirs::new(root.clone(), local.clone());
+    assert_eq!(dirs.clipboard(), local.join("clipboard"));
+    assert_eq!(
+        UserDirs::at(root.clone()).clipboard(),
+        root.join("clipboard")
+    );
+    dirs.prepare();
     assert!(local.join("downloads/models/zhiyi/model.bin").is_file());
     assert!(local.join("cache/update.json").is_file());
     assert!(root.join("learning/user.tsv").is_file());
@@ -133,4 +139,103 @@ fn only_fresh_installs_get_an_empty_restore_list() {
     assert!(!dirs.restore_list().exists());
     let _ = std::fs::remove_dir_all(&fresh);
     let _ = std::fs::remove_dir_all(&upgraded);
+}
+
+/// 第一次搬之前把用户自己产生的旧文件按原来的平铺结构备份一份；下载的、缓存不备份；备份只做一次。
+#[test]
+fn user_data_is_backed_up_once_before_moving() {
+    let root = temp("backup");
+    let local = temp("backup-local");
+    for name in [
+        "config.toml",
+        "user.tsv",
+        "user-vocab.tsv",
+        "update.json",
+        "themes/fluent/theme.json",
+        "models/zhiyi/model.bin",
+        "glossaries/glossary-ja.qj",
+        "clipboard/history.db",
+    ] {
+        write(&root.join(name), name);
+    }
+    write(
+        &root.join("dict-index.json"),
+        r#"{"format":1,"dicts":[{"id":"domain-law"}]}"#,
+    );
+    write(&root.join("dicts/domain-law.qj"), "downloaded");
+    write(&root.join("dicts/my-words.qj"), "imported");
+    write(&root.join("dicts/removed/old.qj"), "removed");
+
+    let dirs = UserDirs::new(root.clone(), local.clone());
+    dirs.prepare();
+
+    let backup = root.join("backup-before-0.3.4");
+    for (kept, text) in [
+        ("user.tsv", "user.tsv"),
+        ("user-vocab.tsv", "user-vocab.tsv"),
+        ("themes/fluent/theme.json", "themes/fluent/theme.json"),
+        ("dicts/my-words.qj", "imported"),
+        ("dicts/removed/old.qj", "removed"),
+    ] {
+        assert_eq!(
+            std::fs::read_to_string(backup.join(kept)).ok().as_deref(),
+            Some(text),
+            "{kept} 没备份"
+        );
+    }
+    assert!(root.join("learning/user.tsv").is_file());
+    for skipped in [
+        "config.toml",
+        "update.json",
+        "dict-index.json",
+        "models",
+        "glossaries",
+        "clipboard",
+        "dicts/domain-law.qj",
+    ] {
+        assert!(!backup.join(skipped).exists(), "{skipped} 不该备份");
+    }
+    let leftovers = std::fs::read_dir(&root)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".partial"))
+        .count();
+    assert_eq!(leftovers, 0, "临时文件夹没清掉");
+
+    write(&root.join("user-words.tsv"), "later");
+    dirs.prepare();
+    assert!(!backup.join("user-words.tsv").exists(), "备份只做一次");
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&local);
+}
+
+/// 新装的、或早已搬好的没有要搬的旧文件，不建备份文件夹。
+#[test]
+fn nothing_to_move_means_no_backup() {
+    let root = temp("no-backup");
+    write(&root.join("config.toml"), "");
+    write(&root.join("learning/user.tsv"), "words");
+    UserDirs::at(root.clone()).prepare();
+    assert!(!root.join("backup-before-0.3.4").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 知意的 ONNX 版从 `zhiyi-onnx/` 改到清单 id 的 `zhiyi/`；新目录已经在就两个都不动。
+#[test]
+fn zhiyi_onnx_folder_takes_the_index_id() {
+    let root = temp("zhiyi-onnx");
+    let dirs = UserDirs::at(root.clone());
+    write(&dirs.models().join("zhiyi-onnx/laya.int8g.onnx"), "onnx");
+    dirs.prepare();
+    assert!(dirs.models().join("zhiyi/laya.int8g.onnx").is_file());
+    assert!(!dirs.models().join("zhiyi-onnx").exists());
+
+    write(&dirs.models().join("zhiyi-onnx/laya.int8g.onnx"), "older");
+    dirs.prepare();
+    assert!(dirs.models().join("zhiyi-onnx/laya.int8g.onnx").is_file());
+    assert_eq!(
+        std::fs::read_to_string(dirs.models().join("zhiyi/laya.int8g.onnx")).unwrap(),
+        "onnx"
+    );
+    let _ = std::fs::remove_dir_all(&root);
 }

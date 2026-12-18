@@ -96,7 +96,7 @@ To start your typing habits over, delete the tables in `learning/` whose names s
 - **Linux**: `~/.local/state/qingjian/logs` (under `XDG_STATE_HOME` if that's set).
 
 打开日志目录 (Open log folder) under 设置 → 高级 → 日志文件 (Settings → Advanced → Log files) opens it directly; 打包到桌面 (Bundle to desktop) packs the logs together with your settings (keys scrubbed) into a zip to attach to a report; see [Reporting problems](../help/feedback.md).
-One file per day, kept for 7 days. What you type isn't recorded by default, only counts such as which app you're typing in, how many keys each composition took and how many characters were committed; only with 详细日志 (Verbose logging) on is each keystroke recorded.
+One file per day, kept for 7 days. What you type isn't recorded by default, only counts such as which app you're typing in, how many keys each composition took and how many characters were committed, plus how many milliseconds each stage took when a key was slow to process; only with 详细日志 (Verbose logging) on is each keystroke recorded.
 
 ## Using your own local sentence model
 
@@ -106,6 +106,6 @@ On macOS and Windows, the local sentence model Hanzhang Tongbian is downloaded u
 - **Windows**: `%LOCALAPPDATA%\Qingjian\downloads\models\hanzhang-tongbian\`
 - **Linux**: `~/.local/share/qingjian/downloads/models/hanzhang-tongbian/`
 
-- Zhiyi is downloaded to `zhiyi/` next to it (`zhiyi-onnx/` on Windows). Hanzhang Zhiwei has been retired: `hanzhang-zhiwei/` is no longer read and can be deleted.
-- The Zhiyi input method's language model (`zh.ngram`) isn't bundled and is only read on Windows: put it into `%LOCALAPPDATA%\Qingjian\downloads\models\zhiyi-ngram\` and restart the input method, and sentences and candidate ranking take it into account; words it knows but the dictionary lacks can be typed too. The first start after adding it takes about a second longer and creates `zh.words.qj` in the same folder; after that this file is read directly, regenerated automatically when the model changes or the dictionary is upgraded, and fine to delete.
+- The three Zhiyi tiers are downloaded to `zhiyi-feather/`, `zhiyi-flash/` and `zhiyi-pumpkin/` next to it (legacy `zhiyi/` and Windows `zhiyi-onnx/` are deprecated and can be deleted after upgrading). Hanzhang Zhiwei has been retired: `hanzhang-zhiwei/` is no longer read and can be deleted.
+- Qingjian now bundles its self-trained Chinese trigram language model Hanzhang Zhangju (full edition on desktop, lite edition on Android) for offline sentence conversion and predictions out of the box. The Zhiyi language model (`zh.ngram`) that older versions read from `%LOCALAPPDATA%\Qingjian\downloads\models\zhiyi-ngram\` is no longer used; the Windows version deletes that folder on startup.
 - The three files exported directly, `model.safetensors`, `config.json` and `vocab.json`, are recognized too; if a folder has both kinds, `.qjm` is used first.

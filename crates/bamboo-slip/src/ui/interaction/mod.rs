@@ -12,6 +12,8 @@ use std::collections::hash_map::Entry;
 use taffy::NodeId;
 
 use super::ScrollExtent;
+#[cfg(all(feature = "host", target_os = "windows"))]
+use super::WindowHit;
 use super::element::Element;
 use super::{Cursor, ElementState, Elements, Event, Key, Response};
 use crate::error::RenderError;
@@ -32,6 +34,9 @@ pub struct Interaction<M> {
 
     /// 按下时捕获指针的元素，抬起前一直归它。
     pressed: Option<Key>,
+
+    /// 当前驱动交互层的主触点标识（多指按下时只跟第一根手指，避免副指干扰控件点击/拖动）。
+    active_touch: Option<u64>,
 
     /// 拖滚动条时指针抓在滑块的哪（离滑块起点的像素）。
     scrollbar_grab: f32,
@@ -55,6 +60,12 @@ pub struct Interaction<M> {
 
     /// 应用要醒目标出的那一项，见 [`crate::App::spotlight`]。
     spotlight: Option<Key>,
+
+    /// 窗口当前在前台（失焦时标题栏文字与按钮变淡）。
+    window_active: bool,
+
+    /// 窗口当前最大化（Windows 自绘标题栏切换最大化 / 还原图标）。
+    window_maximized: bool,
 }
 
 impl<M> Default for Interaction<M> {
@@ -71,6 +82,7 @@ impl<M> Interaction<M> {
             pointer: None,
             hovered: Vec::new(),
             pressed: None,
+            active_touch: None,
             scrollbar_grab: 0.0,
             focused: None,
             focus_visible: false,
@@ -79,7 +91,37 @@ impl<M> Interaction<M> {
             scroll_generation: 0,
             caret_hidden: false,
             spotlight: None,
+            window_active: true,
+            window_maximized: false,
         }
+    }
+
+    pub fn window_active(&self) -> bool {
+        self.window_active
+    }
+
+    pub(crate) fn set_window_active(&mut self, active: bool) {
+        self.window_active = active;
+    }
+
+    pub fn window_maximized(&self) -> bool {
+        self.window_maximized
+    }
+
+    pub(crate) fn set_window_maximized(&mut self, maximized: bool) {
+        self.window_maximized = maximized;
+    }
+
+    /// 按画序返回所有可交互元素的矩形与自绘标题栏区域，供 Windows `WM_NCHITTEST` 从上往下命中。
+    #[cfg(all(feature = "host", target_os = "windows"))]
+    pub(crate) fn window_regions(&self) -> Vec<WindowHit> {
+        self.elements
+            .iter()
+            .map(|element| WindowHit {
+                rect: element.rect(),
+                region: element.interact.window_region,
+            })
+            .collect()
     }
 
     /// 输入框的光标这一刻亮着（闪烁中熄灭的半拍为 `false`）。
@@ -228,6 +270,7 @@ impl<M> Interaction<M> {
     pub fn reset_input(&mut self) {
         self.focused = None;
         self.pressed = None;
+        self.active_touch = None;
         self.pointer = None;
         self.hovered.clear();
     }
@@ -246,6 +289,7 @@ impl<M> Interaction<M> {
             Event::Key(press) => self.key(press),
             Event::Text(input) => self.text(input),
             Event::Scroll { dx, dy } => self.scroll(*dx, *dy),
+            Event::Touch(touch) => self.touch(*touch),
         }
     }
 

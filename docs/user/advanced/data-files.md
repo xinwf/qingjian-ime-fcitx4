@@ -77,7 +77,7 @@ description: 青简数据文件夹的位置、每个文件记的是什么、搬�
 
 `clipboard/` 是青简剪贴板的历史与设备同步数据，见 [剪贴板同步](../personalize/clipboard-sync.md)。
 
-这些文件每次整体替换，即使输入法中途崩溃也不会留下写到一半的文件。以前的版本把它们平铺在数据文件夹里，升级后第一次启动时自动挪进上面这些文件夹；挪完以后再换回旧版本，旧版本就找不到它们了。
+这些文件每次整体替换，即使输入法中途崩溃也不会留下写到一半的文件。以前的版本把它们平铺在数据文件夹里，升级后第一次启动时自动挪进上面这些文件夹。挪之前会把学到的、记下的和你导入的文件原样复制一份到 `backup-before-0.3.4/`（下载的词库、模型和缓存能重新下载，不复制）；换回旧版本时，先完全退出青简，把这个文件夹里的东西拷回数据文件夹根下就能接着用。确认新版没问题后，这个文件夹可以删掉。
 
 想让输入习惯从头开始，删掉 `learning/` 里 `user` 开头的这些表（`user-glossary-*` 除外）；生词本在设置的「生词本」页清空。
 
@@ -96,7 +96,7 @@ description: 青简数据文件夹的位置、每个文件记的是什么、搬�
 - **Linux**：`~/.local/state/qingjian/logs`（设置了 `XDG_STATE_HOME` 时在它下面）。
 
 「设置 → 高级 → 日志文件」的「打开日志目录」直接打开它；「打包到桌面」把日志连同设置（抹去密钥）打成一个 zip，反馈时附上，见 [反馈问题](../help/feedback.md)。
-按天分文件，保留 7 天。缺省不记录输入的内容，只记在哪个应用里打字、每段敲了几个键、上屏了几个字这类计数；打开「详细日志」后才逐键记录。
+按天分文件，保留 7 天。缺省不记录输入的内容，只记在哪个应用里打字、每段敲了几个键、上屏了几个字这类计数，以及某个键处理得慢时各环节用了多少毫秒；打开「详细日志」后才逐键记录。
 
 Windows 后台的启动、受控退出及 Rust panic 位置都写入现有 `server.日期.log`，不另建日志文件。panic 正文不会写入。外部强制终止或原生异常仍可能来不及留下记录。
 
@@ -108,6 +108,6 @@ Windows 后台的启动、受控退出及 Rust panic 位置都写入现有 `serv
 - **Windows**：`%LOCALAPPDATA%\Qingjian\downloads\models\hanzhang-tongbian\`
 - **Linux**：`~/.local/share/qingjian/downloads/models/hanzhang-tongbian/`
 
-- 知意下载后在同一层的 `zhiyi/`（Windows 是 `zhiyi-onnx/`）。含章·知微已下线，`hanzhang-zhiwei/` 不再读取，可以删掉。
-- 知意输入法的词库模型（`zh.ngram`）目前不随包，只有 Windows 版会读：放进 `%LOCALAPPDATA%\Qingjian\downloads\models\zhiyi-ngram\` 后重启输入法，整句和候选排序都会参考它；它认识而词库没收的词（摸鱼、老梗这类）也能打出来。放进去后第一次启动会多等一秒左右，在同一目录生成 `zh.words.qj`；之后直接读这个文件，换了模型或升级词库时会自动重新生成，删掉也没关系。
+- 知意三档下载后在同一层的 `zhiyi-feather/`、`zhiyi-flash/`、`zhiyi-pumpkin/`（旧版 `zhiyi/` 与 Windows 旧版 `zhiyi-onnx/` 已弃用，升级新版后可删）。含章·知微已下线，`hanzhang-zhiwei/` 不再读取，可以删掉。
+- 青简现已随包附带自训中文三元语言模型「含章·章句」（桌面端完整版、安卓端轻量版），开箱即用于整句转换与联想。以前放进 `%LOCALAPPDATA%\Qingjian\downloads\models\zhiyi-ngram\` 的知意词库模型（`zh.ngram`）不再读取，Windows 版启动时会自动删掉这个文件夹。
 - 直接导出的 `model.safetensors`、`config.json`、`vocab.json` 三个文件也能识别；同一文件夹里两种都有时优先用 `.qjm`。

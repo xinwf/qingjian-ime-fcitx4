@@ -121,6 +121,7 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
         if let Some(thread_mgr) = self.thread_mgr.borrow_mut().take()
             && let Ok(keystroke) = thread_mgr.cast::<ITfKeystrokeMgr>()
         {
+            self.drop_composing_preserved_keys(&keystroke);
             self.drop_switch_preserved_key(&keystroke);
             if let Some(combo) = self.traditional_combo.take() {
                 preserved::unregister_traditional(&keystroke, combo);
@@ -130,6 +131,9 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
             }
             if let Some(combo) = self.predict_combo.take() {
                 preserved::unregister(&keystroke, &preserved::GUID_PREDICT, combo);
+            }
+            if let Some(combo) = self.pronounce_combo.take() {
+                preserved::unregister(&keystroke, &preserved::GUID_PRONOUNCE, combo);
             }
             if let Some(combo) = self.translate_combo.take() {
                 preserved::unregister(&keystroke, &preserved::GUID_TRANSLATE, combo);
@@ -142,7 +146,7 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
         if let Some(client) = self.engine.borrow_mut().take() {
             let _ = client.close();
         }
-        self.pending_digit.borrow_mut().take();
+        self.pending_preflight.borrow_mut().take();
         self.shared.reset();
         self.shared.candidate_list().set_manager(None);
         self.shared.take_server_stale();
