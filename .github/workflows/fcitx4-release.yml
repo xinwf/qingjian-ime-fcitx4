@@ -1,9 +1,8 @@
-# 推 fcitx4-v<版本> 标签自动发版：prepare 校验版本、取 CHANGELOG.md 的中文章节建草稿 Release，
-# build 在 ubuntu:20.04 容器里跑 build-local.sh（产物兼容本机 glibc 2.31），把两个 deb 与 SHA256SUMS
-# 传到草稿，最后转正。构建失败时 Release 停在草稿，不会发出空壳。
-# 与现有 release.yml（v* 四平台发版，要签名密钥）完全独立，不冲突。
-# 发版前：把 CHANGELOG.md 顶部的「## <版本> · 未发布 · stable」改成正式日期并填好条目，
-# 把 apps/linux/server/Cargo.toml 的 -dev 去掉，然后：
+# 推 fcitx4-v<版本> 标签自动发版：prepare 校验版本并生成中文更新说明，
+# build 在 ubuntu:20.04 容器里跑 build-local.sh（产物兼容 glibc 2.31），把两个 deb 作为 artifact 传出，
+# publish 在 GitHub runner 上用自带的 gh 一步创建 Release、上传 deb 并发布（草稿只在全部就绪后出现）。
+# 构建失败时不会创建 Release，不会发出空壳。
+# 发版前：把 CHANGELOG.md 顶部改成正式日期并填好条目、apps/linux/server/Cargo.toml 去掉 -dev，然后：
 #   git tag fcitx4-v0.3.4 && git push origin fcitx4-v0.3.4
 name: Fcitx4 发版
 
@@ -16,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
     outputs:
       version: ${{ steps.notes.outputs.version }}
       tag: ${{ steps.notes.outputs.tag }}
@@ -62,36 +61,22 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "已提取 $VERSION 的更新说明（$(wc -l < "$NOTES") 行）"
 
-      - name: 创建或重置草稿 Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.notes.outputs.tag }}
-          VERSION: ${{ steps.notes.outputs.version }}
-          BODY: ${{ runner.temp }}/body.md
-        run: |
-          TITLE="青简 Fcitx4 $VERSION"
-          PRERELEASE=()
-          [[ "$VERSION" == *-* ]] && PRERELEASE=(--prerelease --latest=false)
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --draft --title "$TITLE" --notes-file "$BODY" "${PRERELEASE[@]+"${PRERELEASE[@]}"}"
-            echo "已重置草稿 Release $TAG"
-          else
-            gh release create "$TAG" --draft --verify-tag --title "$TITLE" --notes-file "$BODY" "${PRERELEASE[@]+"${PRERELEASE[@]}"}"
-            echo "已创建草稿 Release $TAG"
-          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/body.md
+          retention-days: 1
 
   build:
     needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
-      contents: write
+      contents: read
     container:
       image: ubuntu:20.04
     env:
       DEBIAN_FRONTEND: noninteractive
-      VERSION: ${{ needs.prepare.outputs.version }}
-      TAG: ${{ needs.prepare.outputs.tag }}
     steps:
       # 20.04 镜像里没有 git，checkout 之前先装
       - name: 准备包源与 git
@@ -117,14 +102,6 @@ jobs:
         with:
           toolchain: 1.96.0
 
-      # 上传要用 gh，20.04 镜像里没带；钉死一个发行版，不靠 apt 源
-      - name: 安装 GitHub CLI
-        run: |
-          GH_VER=2.68.0
-          curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VER}/gh_${GH_VER}_linux_amd64.tar.gz" \
-            | tar -xz -C /tmp
-          install -m755 "/tmp/gh_${GH_VER}_linux_amd64/bin/gh" /usr/local/bin/gh
-
       - name: 取随包词库与模型
         env:
           GH_TOKEN: ${{ github.token }}
@@ -133,16 +110,51 @@ jobs:
       - name: 构建 deb
         run: apps/linux/packaging/build-local.sh
 
-      - name: 上传 deb 并发布
+      - name: 校验产物
+        run: |
+          set -e
+          ls -lh target/linux-pkg/out/*.deb
+          (cd target/linux-pkg/out && sha256sum ./*.deb > SHA256SUMS-fcitx4.txt)
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qingjian-debs
+          path: target/linux-pkg/out/*
+          retention-days: 1
+
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v7.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/notes
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v7.0.2
+        with:
+          name: qingjian-debs
+          path: ${{ runner.temp }}/debs
+
+      - name: 创建并发布 Release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-          TAG: ${{ needs.prepare.outputs.tag }}
         run: |
-          OUT=target/linux-pkg/out
-          (cd "$OUT" && sha256sum ./*.deb > SHA256SUMS-fcitx4.txt)
-          gh release upload "$TAG" "$OUT"/*.deb "$OUT/SHA256SUMS-fcitx4.txt" --clobber
+          set -e
+          GH="gh --repo ${GITHUB_REPOSITORY}"
+          BODY="$RUNNER_TEMP/notes/body.md"
+          DEBS="$RUNNER_TEMP/debs"
+          TITLE="青简 Fcitx4 $VERSION"
           PRERELEASE=()
           [[ "$VERSION" == *-* ]] && PRERELEASE=(--prerelease --latest=false)
-          gh release edit "$TAG" --draft=false "${PRERELEASE[@]+"${PRERELEASE[@]}"}"
+          # 同名 Release 已存在时先删掉，避免 create 因重复而报错；失败也不影响新版本
+          $GH release view "$TAG" >/dev/null 2>&1 && $GH release delete "$TAG" --yes || true
+          $GH release create "$TAG" --verify-tag --title "$TITLE" --notes-file "$BODY" \
+            "$DEBS"/*.deb "$DEBS"/SHA256SUMS-fcitx4.txt "${PRERELEASE[@]+"${PRERELEASE[@]}"}"
           echo "已发布 Release $TAG"
