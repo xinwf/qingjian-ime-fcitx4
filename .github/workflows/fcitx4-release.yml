@@ -103,6 +103,10 @@ jobs:
         with:
           persist-credentials: false
 
+      # 容器以 root 跑，checkout 的仓库属主是 runner 用户，git 会报 dubious ownership（exit 128）；标记安全目录
+      - name: 信任工作区
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - name: 安装构建依赖
         run: |
           apt-get install -y --no-install-recommends \

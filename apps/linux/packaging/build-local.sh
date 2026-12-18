@@ -32,8 +32,10 @@ fi
 # 版本算法与 build.sh 一致：0.3.4-dev → 0.3.4~dev+git<短哈希>
 cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/apps/linux/server/Cargo.toml" | head -1)
 upstream=${cargo_version%%-*}
-git_rev=$(git -C "$root" rev-parse --short HEAD)
 if [[ "$cargo_version" == *-dev ]]; then
+  # 只有开发版号才需要短哈希区分；CI 容器里 checkout 的仓库属主可能与当前用户不同，
+  # git 会因 dubious ownership 报 exit 128，这里失败就降级，别让正式版构建也跟着挂。
+  git_rev=$(git -C "$root" rev-parse --short HEAD 2>/dev/null) || git_rev=unknown
   deb_version="${upstream}~dev+git${git_rev}"
 else
   deb_version="$upstream"
