@@ -9,20 +9,11 @@
 <p align="center"><strong>好好打字，順便多認識一個詞。</strong></p>
 
 <p align="center">
-  <a href="https://qingjian.app/download"><img src="https://img.shields.io/github/v/release/qingjian-team/qingjian?label=stable" alt="stable release"></a>
-  <a href="https://github.com/qingjian-team/qingjian/releases"><img src="https://img.shields.io/github/downloads/qingjian-team/qingjian/total?label=downloads" alt="GitHub downloads"></a>
-  <a href="https://github.com/qingjian-team/qingjian/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/qingjian-team/qingjian/ci.yml?branch=main&amp;label=CI" alt="CI"></a>
-  <a href="https://github.com/qingjian-team/qingjian/stargazers"><img src="https://img.shields.io/github/stars/qingjian-team/qingjian?style=flat&amp;label=Stars" alt="GitHub Stars"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later"></a>
   <a href="https://qingjian.app/docs/getting-started/install"><img src="https://img.shields.io/badge/macOS-13%2B-blue?logo=apple&amp;logoColor=white" alt="macOS 13+"></a>
   <a href="https://qingjian.app/docs/getting-started/install"><img src="https://img.shields.io/badge/Windows-10%2F11-blue?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDBoMTEuNHYxMS40SDB6TTEyLjYgMEgyNHYxMS40SDEyLjZ6TTAgMTIuNmgxMS40VjI0SDB6TTEyLjYgMTIuNkgyNFYyNEgxMi42eiIvPjwvc3ZnPg==" alt="Windows 10/11"></a>
   <a href="https://qingjian.app/docs/platforms/linux"><img src="https://img.shields.io/badge/Linux-Fcitx4%20%2F%205%20manual-lightgrey?logo=linux&amp;logoColor=white" alt="Linux Fcitx4 與 Fcitx5，手動啟動"></a>
   <a href="https://qingjian.app/docs/platforms/android"><img src="https://img.shields.io/badge/Android-8.0%2B%20preview-lightgrey?logo=android&amp;logoColor=white" alt="Android 8.0+，預覽版"></a>
-</p>
-
-<p align="center">
-  <a href="https://trendshift.io/repositories/233641?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-233641"><img src="https://trendshift.io/api/badge/trendshift/repositories/233641/daily?language=Rust" alt="qingjian-team/qingjian | Trendshift" width="250" height="55"></a>
-  <a href="https://trendshift.io/repositories/233641?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-233641"><img src="https://trendshift.io/api/badge/trendshift/repositories/233641/daily" alt="qingjian-team/qingjian | Trendshift" width="250" height="55"></a>
 </p>
 
 青簡是一款輸入法。你可以像平常一樣打字：輸入拼音或注音、選擇候選字詞、寫完整句；候選字旁的一條譯詞，讓語言學習自然發生在日常打字之中。譯詞始終只是輔助資訊，不會蓋過你要輸入的文字。
@@ -35,12 +26,12 @@ https://github.com/user-attachments/assets/d145fde9-a641-4543-8b15-dd7a2685de3d
 
 - **macOS、Windows**：[下載青簡](https://qingjian.app/download)；安裝步驟請見[使用說明](https://qingjian.app/docs/getting-started/install)。
 - **Linux**：提供 Fcitx5 與 Fcitx4 原始碼安裝，使用系統預設的候選面板；目前需要手動啟動背景服務，詳見 [Linux 安裝說明](https://qingjian.app/docs/platforms/linux)。
-- **Android**：預覽版，功能比桌面版少；arm64 的 APK 在 [GitHub Releases](https://github.com/qingjian-team/qingjian/releases/latest) 下載，啟用步驟見 [Android 說明](https://qingjian.app/docs/platforms/android)，從原始碼建置見 [apps/android](../../apps/android/README.md)。
+- **Android**：預覽版，功能比桌面版少；arm64 的 APK 在 [GitHub Releases](https://github.com/xinwf/qingjian-ime-fcitx4/releases/latest) 下載，啟用步驟見 [Android 說明](https://qingjian.app/docs/platforms/android)，從原始碼建置見 [apps/android](../../apps/android/README.md)。
 
 **官方發布管道**：目前只有以下幾個，其他地方的「青簡」都不是官方發布的。
 
 - [官網下載頁](https://qingjian.app/download)
-- [GitHub Releases](https://github.com/qingjian-team/qingjian/releases)
+- [GitHub Releases](https://github.com/xinwf/qingjian-ime-fcitx4/releases)
 - 每版更新日誌裡給出的夸克網盤連結
 
 青簡目前沒有上架任何套件管理器。
@@ -68,18 +59,7 @@ macOS 與 Windows 版本仍在測試階段。安裝後先選取青簡，在「�
 ## 文件、回饋與參與開發
 
 - [使用說明](https://qingjian.app/docs)：安裝、設定、輸入、解除安裝與常見問題。
-- [回報問題或提出建議](https://github.com/qingjian-team/qingjian/issues/new/choose)；也可以加入 [QQ 內測交流群](https://qm.qq.com/q/jBvn2gGTxm)。
+- [回報問題或提出建議](https://github.com/xinwf/qingjian-ime-fcitx4/issues/new/choose)；也可以加入 [QQ 內測交流群](https://qm.qq.com/q/jBvn2gGTxm)。
 - 想參與開發？從[開發文件](../)與[開發約定](../contributing.md)開始。
 
 青簡透過[官方管道](https://qingjian.app/download)免費提供。程式碼採用 [GPL-3.0-or-later](../../LICENSE) 授權；專案名稱與標誌不在程式碼授權範圍內。隨附資料各有其來源與授權，請見[資料來源清單](../design/landscape.md)。
-
-## Star History
-
-<p align="center">
-  <a href="https://www.star-history.com/#qingjian-team/qingjian&Date">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=qingjian-team/qingjian&type=Date&theme=dark">
-      <img src="https://api.star-history.com/svg?repos=qingjian-team/qingjian&type=Date" alt="青簡的 GitHub Star 成長曲線" width="600">
-    </picture>
-  </a>
-</p>

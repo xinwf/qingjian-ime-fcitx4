@@ -4,7 +4,7 @@ order: 3
 description: "Where to report problems and suggestions, and which logs and information to include."
 ---
 
-Please report problems and suggestions in [GitHub Issues](https://github.com/qingjian-team/qingjian/issues/new/choose) by filling in the form; the form asks for the material below. Reports in English are welcome.
+Please report problems and suggestions in [GitHub Issues](https://github.com/xinwf/qingjian-ime-fcitx4/issues/new/choose) by filling in the form; the form asks for the material below. Reports in English are welcome.
 You can also join the QQ group [902314603](https://qm.qq.com/q/jBvn2gGTxm) (the Qingjian beta user group, in Chinese) to talk directly.
 
 Check the [FAQ](faq.md) first; many situations are covered there.

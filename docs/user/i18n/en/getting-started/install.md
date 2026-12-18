@@ -7,7 +7,7 @@ description: "Installing on macOS and Windows: system requirements, installers, 
 The macOS and Windows versions are in beta. Get the installer from the [download page](https://qingjian.app/en/download).
 The Linux version is installed from a terminal, see [Linux](../platforms/linux.md); the Android version is installed from an APK, see [Android](../platforms/android.md).
 
-The only official release channels for now are the website's download page, [GitHub Releases](https://github.com/qingjian-team/qingjian/releases), and the Quark Drive link given in each version's changelog; a "Qingjian" from anywhere else isn't an official release. Qingjian isn't published in any package manager yet.
+The only official release channels for now are the website's download page, [GitHub Releases](https://github.com/xinwf/qingjian-ime-fcitx4/releases), and the Quark Drive link given in each version's changelog; a "Qingjian" from anywhere else isn't an official release. Qingjian isn't published in any package manager yet.
 
 ## macOS
 

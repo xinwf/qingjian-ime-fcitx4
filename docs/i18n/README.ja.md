@@ -9,20 +9,11 @@
 <p align="center"><strong>いつも通りに入力して、ついでに単語をひとつ覚える。</strong></p>
 
 <p align="center">
-  <a href="https://qingjian.app/download"><img src="https://img.shields.io/github/v/release/qingjian-team/qingjian?label=stable" alt="stable release"></a>
-  <a href="https://github.com/qingjian-team/qingjian/releases"><img src="https://img.shields.io/github/downloads/qingjian-team/qingjian/total?label=downloads" alt="GitHub downloads"></a>
-  <a href="https://github.com/qingjian-team/qingjian/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/qingjian-team/qingjian/ci.yml?branch=main&amp;label=CI" alt="CI"></a>
-  <a href="https://github.com/qingjian-team/qingjian/stargazers"><img src="https://img.shields.io/github/stars/qingjian-team/qingjian?style=flat&amp;label=Stars" alt="GitHub Stars"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later"></a>
   <a href="https://qingjian.app/docs/getting-started/install"><img src="https://img.shields.io/badge/macOS-13%2B-blue?logo=apple&amp;logoColor=white" alt="macOS 13+"></a>
   <a href="https://qingjian.app/docs/getting-started/install"><img src="https://img.shields.io/badge/Windows-10%2F11-blue?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDBoMTEuNHYxMS40SDB6TTEyLjYgMEgyNHYxMS40SDEyLjZ6TTAgMTIuNmgxMS40VjI0SDB6TTEyLjYgMTIuNkgyNFYyNEgxMi42eiIvPjwvc3ZnPg==" alt="Windows 10/11"></a>
   <a href="https://qingjian.app/docs/platforms/linux"><img src="https://img.shields.io/badge/Linux-Fcitx4%20%2F%205%20manual-lightgrey?logo=linux&amp;logoColor=white" alt="Linux：Fcitx4 / 5、手動起動"></a>
   <a href="https://qingjian.app/docs/platforms/android"><img src="https://img.shields.io/badge/Android-8.0%2B%20preview-lightgrey?logo=android&amp;logoColor=white" alt="Android 8.0+：プレビュー版"></a>
-</p>
-
-<p align="center">
-  <a href="https://trendshift.io/repositories/233641?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-233641"><img src="https://trendshift.io/api/badge/trendshift/repositories/233641/daily?language=Rust" alt="qingjian-team/qingjian | Trendshift" width="250" height="55"></a>
-  <a href="https://trendshift.io/repositories/233641?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-233641"><img src="https://trendshift.io/api/badge/trendshift/repositories/233641/daily" alt="qingjian-team/qingjian | Trendshift" width="250" height="55"></a>
 </p>
 
 青簡（Qingjian）は中国語の入力メソッドです。ピンインを入力し、候補を選び、文をまるごと書く――いつも通りに入力するだけです。候補の横に表示される訳語によって、日々の入力の中で自然に語学学習ができます。訳語はあくまで補助情報で、入力したい文字を邪魔することはありません。
@@ -35,12 +26,12 @@ https://github.com/user-attachments/assets/d145fde9-a641-4543-8b15-dd7a2685de3d
 
 - **macOS、Windows**：[青簡をダウンロード](https://qingjian.app/download)。インストール手順は[ユーザードキュメント](https://qingjian.app/docs/getting-started/install)を参照してください。
 - **Linux**：Fcitx5 と Fcitx4 はソースからインストールし、システム標準の候補パネルを使います。現時点ではバックグラウンドサービスを手動で起動する必要があります。詳しくは [Linux のインストール](https://qingjian.app/docs/platforms/linux)を参照してください。
-- **Android**：プレビュー版で、デスクトップ版より機能が少なめです。arm64 の APK は [GitHub Releases](https://github.com/qingjian-team/qingjian/releases/latest) からダウンロードできます。有効にする手順は [Android](https://qingjian.app/docs/platforms/android)、ソースからのビルドは [apps/android](../../apps/android/README.md) を参照してください。
+- **Android**：プレビュー版で、デスクトップ版より機能が少なめです。arm64 の APK は [GitHub Releases](https://github.com/xinwf/qingjian-ime-fcitx4/releases/latest) からダウンロードできます。有効にする手順は [Android](https://qingjian.app/docs/platforms/android)、ソースからのビルドは [apps/android](../../apps/android/README.md) を参照してください。
 
 **公式の配布先**：現時点では次のものだけです。ほかの場所にある「青簡」は公式の配布ではありません。
 
 - [公式サイトのダウンロードページ](https://qingjian.app/download)
-- [GitHub Releases](https://github.com/qingjian-team/qingjian/releases)
+- [GitHub Releases](https://github.com/xinwf/qingjian-ime-fcitx4/releases)
 - 各バージョンの更新履歴に載せている Quark ドライブのリンク
 
 青簡はまだどのパッケージマネージャーにも公開していません。
@@ -68,18 +59,7 @@ macOS 版と Windows 版はまだベータ版です。インストール後に�
 ## ドキュメント、フィードバック、開発への参加
 
 - [ユーザードキュメント](https://qingjian.app/docs)：インストール、設定、入力、アンインストール、よくある質問。
-- [問題の報告や提案](https://github.com/qingjian-team/qingjian/issues/new/choose)。[QQ ベータテストグループ](https://qm.qq.com/q/jBvn2gGTxm)にも参加できます。
+- [問題の報告や提案](https://github.com/xinwf/qingjian-ime-fcitx4/issues/new/choose)。[QQ ベータテストグループ](https://qm.qq.com/q/jBvn2gGTxm)にも参加できます。
 - 開発に参加したい方は、[開発ドキュメント](../)と[開発ルール](../contributing.md)から始めてください。
 
 青簡は[公式チャネル](https://qingjian.app/download)で無料で提供しています。コードは [GPL-3.0-or-later](../../LICENSE) ライセンスです。プロジェクト名とロゴはコードのライセンスに含まれません。同梱データにはそれぞれの出典とライセンスがあります。[データ出典一覧](../design/landscape.md)を参照してください。
-
-## Star History
-
-<p align="center">
-  <a href="https://www.star-history.com/#qingjian-team/qingjian&Date">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=qingjian-team/qingjian&type=Date&theme=dark">
-      <img src="https://api.star-history.com/svg?repos=qingjian-team/qingjian&type=Date" alt="青簡の GitHub スター推移" width="600">
-    </picture>
-  </a>
-</p>

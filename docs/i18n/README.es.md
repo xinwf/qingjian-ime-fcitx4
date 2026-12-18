@@ -9,20 +9,11 @@
 <p align="center"><strong>Escribe como siempre y, de paso, aprende una palabra.</strong></p>
 
 <p align="center">
-  <a href="https://qingjian.app/download"><img src="https://img.shields.io/github/v/release/qingjian-team/qingjian?label=stable" alt="stable release"></a>
-  <a href="https://github.com/qingjian-team/qingjian/releases"><img src="https://img.shields.io/github/downloads/qingjian-team/qingjian/total?label=downloads" alt="GitHub downloads"></a>
-  <a href="https://github.com/qingjian-team/qingjian/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/qingjian-team/qingjian/ci.yml?branch=main&amp;label=CI" alt="CI"></a>
-  <a href="https://github.com/qingjian-team/qingjian/stargazers"><img src="https://img.shields.io/github/stars/qingjian-team/qingjian?style=flat&amp;label=Stars" alt="GitHub Stars"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later"></a>
   <a href="https://qingjian.app/docs/getting-started/install"><img src="https://img.shields.io/badge/macOS-13%2B-blue?logo=apple&amp;logoColor=white" alt="macOS 13+"></a>
   <a href="https://qingjian.app/docs/getting-started/install"><img src="https://img.shields.io/badge/Windows-10%2F11-blue?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDBoMTEuNHYxMS40SDB6TTEyLjYgMEgyNHYxMS40SDEyLjZ6TTAgMTIuNmgxMS40VjI0SDB6TTEyLjYgMTIuNkgyNFYyNEgxMi42eiIvPjwvc3ZnPg==" alt="Windows 10/11"></a>
   <a href="https://qingjian.app/docs/platforms/linux"><img src="https://img.shields.io/badge/Linux-Fcitx4%20%2F%205%20manual-lightgrey?logo=linux&amp;logoColor=white" alt="Linux: Fcitx4 / 5, inicio manual"></a>
   <a href="https://qingjian.app/docs/platforms/android"><img src="https://img.shields.io/badge/Android-8.0%2B%20preview-lightgrey?logo=android&amp;logoColor=white" alt="Android 8.0+: versión preliminar"></a>
-</p>
-
-<p align="center">
-  <a href="https://trendshift.io/repositories/233641?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-233641"><img src="https://trendshift.io/api/badge/trendshift/repositories/233641/daily?language=Rust" alt="qingjian-team/qingjian | Trendshift" width="250" height="55"></a>
-  <a href="https://trendshift.io/repositories/233641?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-233641"><img src="https://trendshift.io/api/badge/trendshift/repositories/233641/daily" alt="qingjian-team/qingjian | Trendshift" width="250" height="55"></a>
 </p>
 
 Qingjian es un método de entrada. Escribes como lo harías normalmente: introduces pinyin, eliges un candidato, escribes una frase completa. Una traducción junto a cada candidato hace que el aprendizaje de idiomas ocurra de forma natural mientras escribes. La traducción es siempre información auxiliar; nunca ocupa el lugar del texto que estás escribiendo.
@@ -35,12 +26,12 @@ El vídeo muestra en macOS la entrada de frases completas, la reordenación de c
 
 - **macOS, Windows**: [descarga Qingjian](https://qingjian.app/download); los pasos de instalación están en la [documentación de usuario](https://qingjian.app/docs/getting-started/install).
 - **Linux**: Fcitx5 y Fcitx4 se instalan desde el código fuente y usan el panel de candidatos predeterminado del sistema; por ahora el servicio en segundo plano se inicia a mano. Consulta la [instalación en Linux](https://qingjian.app/docs/platforms/linux).
-- **Android**: versión preliminar, con menos funciones que las de escritorio; descarga el APK arm64 en [GitHub Releases](https://github.com/qingjian-team/qingjian/releases/latest). Para activarlo consulta [Android](https://qingjian.app/docs/platforms/android) y para compilarlo desde el código fuente, [apps/android](../../apps/android/README.md).
+- **Android**: versión preliminar, con menos funciones que las de escritorio; descarga el APK arm64 en [GitHub Releases](https://github.com/xinwf/qingjian-ime-fcitx4/releases/latest). Para activarlo consulta [Android](https://qingjian.app/docs/platforms/android) y para compilarlo desde el código fuente, [apps/android](../../apps/android/README.md).
 
 **Canales oficiales de publicación**: por ahora solo son estos; un «Qingjian» de cualquier otro sitio no es una publicación oficial.
 
 - [La página de descargas del sitio web](https://qingjian.app/download)
-- [GitHub Releases](https://github.com/qingjian-team/qingjian/releases)
+- [GitHub Releases](https://github.com/xinwf/qingjian-ime-fcitx4/releases)
 - El enlace de Quark Drive que aparece en el registro de cambios de cada versión
 
 Qingjian todavía no está publicado en ningún gestor de paquetes.
@@ -68,18 +59,7 @@ La **predicción en la nube**, opcional, **está desactivada por defecto**. Si l
 ## Documentación, comentarios y cómo contribuir
 
 - [Documentación de usuario](https://qingjian.app/docs): instalación, ajustes, entrada, desinstalación y preguntas frecuentes.
-- [Informa de un problema o envía una sugerencia](https://github.com/qingjian-team/qingjian/issues/new/choose); también puedes unirte al [grupo de pruebas beta en QQ](https://qm.qq.com/q/jBvn2gGTxm).
+- [Informa de un problema o envía una sugerencia](https://github.com/xinwf/qingjian-ime-fcitx4/issues/new/choose); también puedes unirte al [grupo de pruebas beta en QQ](https://qm.qq.com/q/jBvn2gGTxm).
 - ¿Quieres contribuir? Empieza por la [documentación para desarrolladores](../) y la [guía de contribución](../contributing.md).
 
 Qingjian es gratuito a través del [canal oficial](https://qingjian.app/download). El código se distribuye bajo la licencia [GPL-3.0-or-later](../../LICENSE); el nombre y el logotipo del proyecto no están cubiertos por la licencia del código. Los datos incluidos tienen sus propias fuentes y licencias; consulta la [lista de procedencia de datos](../design/landscape.md).
-
-## Star History
-
-<p align="center">
-  <a href="https://www.star-history.com/#qingjian-team/qingjian&Date">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=qingjian-team/qingjian&type=Date&theme=dark">
-      <img src="https://api.star-history.com/svg?repos=qingjian-team/qingjian&type=Date" alt="Evolución de estrellas de Qingjian en GitHub" width="600">
-    </picture>
-  </a>
-</p>
