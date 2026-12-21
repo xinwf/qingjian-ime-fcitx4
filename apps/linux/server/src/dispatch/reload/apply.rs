@@ -84,14 +84,19 @@ impl Router {
         {
             tracing::warn!(%error, "invalid custom phrases, keeping previous phrases");
         }
-        self.config = RouterConfig::from(config);
+        let next = RouterConfig::from(config);
+        let policy_changed = self.config.english_mode != next.english_mode
+            || self.config.default_english != next.default_english;
+        self.config = next;
         self.config.page_size = self
             .config
             .page_size
             .clamp(1, qingjian_platform::MAX_PAGE_SIZE);
-        if !self.config.english_mode {
+        if policy_changed {
+            let english = self.config.starts_english();
             for info in self.sessions.values_mut() {
-                info.english = false;
+                info.english = english;
+                info.clear_switch_state();
             }
         }
     }

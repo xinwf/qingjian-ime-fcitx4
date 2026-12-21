@@ -112,6 +112,45 @@ fn turning_english_mode_off_returns_sessions_to_chinese() {
 }
 
 #[test]
+fn changing_default_english_resets_existing_sessions() {
+    let dir = temp_dir("default-english");
+    let mut router = watched(&dir, "[general]\ndefault_english = false\n");
+    router.handle(ClientMessage::OpenSession {
+        session: SessionId(1),
+        app: None,
+        protocol: PROTOCOL_VERSION,
+    });
+    assert!(!router.sessions[&SessionId(1)].english);
+
+    write_config(
+        &dir.join("config.toml"),
+        "[general]\ndefault_english = true\n",
+        200,
+    );
+    poll(&mut router);
+    assert!(router.sessions[&SessionId(1)].english);
+
+    // 无关配置改动不覆盖用户当前模式
+    router.sessions.get_mut(&SessionId(1)).unwrap().english = false;
+    write_config(
+        &dir.join("config.toml"),
+        "[general]\ndefault_english = true\npage_size = 5\n",
+        300,
+    );
+    poll(&mut router);
+    assert!(!router.sessions[&SessionId(1)].english);
+
+    write_config(
+        &dir.join("config.toml"),
+        "[general]\ndefault_english = false\npage_size = 5\n",
+        400,
+    );
+    poll(&mut router);
+    assert!(!router.sessions[&SessionId(1)].english);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn broken_config_keeps_previous_settings() {
     let dir = temp_dir("broken");
     let mut router = watched(&dir, "[general]\npage_size = 6\n");
