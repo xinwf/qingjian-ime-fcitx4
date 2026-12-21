@@ -13,6 +13,10 @@
 
 `python3 tools/release/releases_json.py --check` 按这些写法检查全部版本。
 
+## 0.4.3 · 2026-12-21 · stable
+
+- Linux：修复修改「默认英文模式」或开关「英文模式」后，已打开的窗口仍保留原中英模式的问题
+
 ## 0.4.2 · 2026-12-19 · stable
 
 - **本地整句模型升级**：合入上游 0.4.0～0.4.2 的纯 Rust SIMD 推理与新版本地模型；Linux deb 随包内置新版含章·章句（`zhangju-full.qjm`）与含章·通变（`hanzhang-tongbian-small.qjm`），在「设置 → 候选」打开「本地整句模型」即可使用通变，基础词库、英文词表与英汉释义表同步更新
